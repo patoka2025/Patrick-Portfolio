@@ -289,6 +289,16 @@ export default function Dashboard() {
                     </div>
                   </div>
                 </div>
+                {currentRate?.source && (
+                  <div className="mt-2 pt-2 border-t border-border/20 flex items-center justify-between">
+                    <span className="text-[10px] text-muted-foreground font-mono">
+                      Source: {currentRate.source}
+                    </span>
+                    <span className="text-[10px] text-muted-foreground font-mono">
+                      Updated: {currentRate.last_refreshed?.split(' ')[0] || 'Now'}
+                    </span>
+                  </div>
+                )}
               </CardContent>
             </Card>
 
