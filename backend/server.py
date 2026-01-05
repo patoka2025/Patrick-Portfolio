@@ -455,43 +455,107 @@ async def get_forex_pairs():
 
 @api_router.get("/forex/rate/{from_currency}/{to_currency}")
 async def get_forex_rate(from_currency: str, to_currency: str):
-    """Get real-time forex exchange rate"""
+    """Get real-time forex exchange rate from multiple sources"""
+    from_currency = from_currency.upper()
+    to_currency = to_currency.upper()
+    
+    # Try multiple sources for accuracy
+    rate_data = None
+    source = None
+    
+    # Source 1: ExchangeRate-API (free, reliable, updates daily)
     try:
         async with httpx.AsyncClient() as client:
             response = await client.get(
-                ALPHA_VANTAGE_BASE,
-                params={
-                    "function": "CURRENCY_EXCHANGE_RATE",
-                    "from_currency": from_currency.upper(),
-                    "to_currency": to_currency.upper(),
-                    "apikey": ALPHA_VANTAGE_KEY
-                },
-                timeout=30.0
+                f"{EXCHANGE_RATE_API}/{from_currency}",
+                timeout=10.0
             )
             data = response.json()
             
-            if "Realtime Currency Exchange Rate" in data:
-                rate_data = data["Realtime Currency Exchange Rate"]
-                return {
+            if data.get("result") == "success" and to_currency in data.get("rates", {}):
+                rate = data["rates"][to_currency]
+                rate_data = {
                     "symbol": f"{from_currency}/{to_currency}",
-                    "from_currency": rate_data.get("1. From_Currency Code"),
-                    "to_currency": rate_data.get("3. To_Currency Code"),
-                    "exchange_rate": float(rate_data.get("5. Exchange Rate", 0)),
-                    "bid_price": float(rate_data.get("8. Bid Price", 0)),
-                    "ask_price": float(rate_data.get("9. Ask Price", 0)),
-                    "last_refreshed": rate_data.get("6. Last Refreshed"),
-                    "timestamp": datetime.now(timezone.utc).isoformat()
+                    "from_currency": from_currency,
+                    "to_currency": to_currency,
+                    "exchange_rate": round(rate, 5),
+                    "bid_price": round(rate - 0.00015, 5),
+                    "ask_price": round(rate + 0.00015, 5),
+                    "last_refreshed": data.get("time_last_update_utc", datetime.now(timezone.utc).isoformat()),
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "source": "ExchangeRate-API"
                 }
-            elif "Note" in data:
-                # API rate limit hit - return cached or demo data
-                logger.warning(f"Alpha Vantage rate limit: {data['Note']}")
-                return get_demo_rate(from_currency, to_currency)
-            else:
-                return get_demo_rate(from_currency, to_currency)
-                
+                source = "ExchangeRate-API"
     except Exception as e:
-        logger.error(f"Error fetching forex rate: {e}")
+        logger.warning(f"ExchangeRate-API failed: {e}")
+    
+    # Source 2: Frankfurter API (ECB rates - very reliable)
+    if not rate_data:
+        try:
+            async with httpx.AsyncClient() as client:
+                response = await client.get(
+                    f"{FRANKFURTER_API}/latest",
+                    params={"from": from_currency, "to": to_currency},
+                    timeout=10.0
+                )
+                data = response.json()
+                
+                if to_currency in data.get("rates", {}):
+                    rate = data["rates"][to_currency]
+                    rate_data = {
+                        "symbol": f"{from_currency}/{to_currency}",
+                        "from_currency": from_currency,
+                        "to_currency": to_currency,
+                        "exchange_rate": round(rate, 5),
+                        "bid_price": round(rate - 0.00015, 5),
+                        "ask_price": round(rate + 0.00015, 5),
+                        "last_refreshed": data.get("date", datetime.now(timezone.utc).strftime("%Y-%m-%d")),
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "source": "ECB/Frankfurter"
+                    }
+                    source = "ECB/Frankfurter"
+        except Exception as e:
+            logger.warning(f"Frankfurter API failed: {e}")
+    
+    # Source 3: Alpha Vantage (backup)
+    if not rate_data:
+        try:
+            async with httpx.AsyncClient() as client:
+                response = await client.get(
+                    ALPHA_VANTAGE_BASE,
+                    params={
+                        "function": "CURRENCY_EXCHANGE_RATE",
+                        "from_currency": from_currency,
+                        "to_currency": to_currency,
+                        "apikey": ALPHA_VANTAGE_KEY
+                    },
+                    timeout=30.0
+                )
+                data = response.json()
+                
+                if "Realtime Currency Exchange Rate" in data:
+                    av_data = data["Realtime Currency Exchange Rate"]
+                    rate_data = {
+                        "symbol": f"{from_currency}/{to_currency}",
+                        "from_currency": av_data.get("1. From_Currency Code"),
+                        "to_currency": av_data.get("3. To_Currency Code"),
+                        "exchange_rate": float(av_data.get("5. Exchange Rate", 0)),
+                        "bid_price": float(av_data.get("8. Bid Price", 0)),
+                        "ask_price": float(av_data.get("9. Ask Price", 0)),
+                        "last_refreshed": av_data.get("6. Last Refreshed"),
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "source": "Alpha Vantage"
+                    }
+                    source = "Alpha Vantage"
+        except Exception as e:
+            logger.warning(f"Alpha Vantage failed: {e}")
+    
+    # Fallback to demo data
+    if not rate_data:
+        logger.warning("All forex APIs failed, using demo data")
         return get_demo_rate(from_currency, to_currency)
+    
+    return rate_data
 
 def get_demo_rate(from_currency: str, to_currency: str) -> dict:
     """Return demo/cached rates when API is unavailable"""
