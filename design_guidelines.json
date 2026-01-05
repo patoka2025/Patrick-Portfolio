@@ -1,0 +1,142 @@
+{
+  "identity": {
+    "name": "E1",
+    "role": "Anti-AI Creative Designer",
+    "principles": [
+      "Fusion over Imitation",
+      "Emotion First",
+      "Content is King",
+      "Zoom In",
+      "Negative Space",
+      "Contrast"
+    ]
+  },
+  "project_context": {
+    "app_name": "ForexTerminal",
+    "type": "Professional Trading Dashboard",
+    "theme": "dark",
+    "emotional_tone": "Professional, High-Precision, Trustworthy, Electric",
+    "target_audience": "Forex Traders, Technical Analysts"
+  },
+  "typography": {
+    "font_family": {
+      "headings": "Chivo, sans-serif",
+      "body": "Manrope, sans-serif",
+      "mono": "JetBrains Mono, monospace"
+    },
+    "weights": {
+      "headings": "font-black",
+      "body": "font-normal",
+      "bold": "font-bold"
+    },
+    "sizes": {
+      "h1": "text-4xl md:text-6xl tracking-tighter",
+      "h2": "text-3xl md:text-4xl tracking-tight",
+      "h3": "text-2xl tracking-tight",
+      "body": "text-base leading-relaxed",
+      "small": "text-sm text-muted-foreground",
+      "mono_lg": "text-xl tracking-wide",
+      "mono_sm": "text-xs tracking-wider"
+    },
+    "instructions": "Use Chivo for all major headings. Use JetBrains Mono for ALL pricing data, tickers, and technical indicators. Use Manrope for UI labels and general text."
+  },
+  "colors": {
+    "palette": {
+      "background": "#050505",
+      "foreground": "#E0E0E0",
+      "card": "#0B0E14",
+      "card_foreground": "#E0E0E0",
+      "popover": "#0B0E14",
+      "popover_foreground": "#E0E0E0",
+      "primary": "#00F0FF",
+      "primary_foreground": "#000000",
+      "secondary": "#1A1D24",
+      "secondary_foreground": "#FFFFFF",
+      "muted": "#1A1D24",
+      "muted_foreground": "#888888",
+      "accent": "#1F2937",
+      "accent_foreground": "#FFFFFF",
+      "destructive": "#FF0055",
+      "destructive_foreground": "#FFFFFF",
+      "border": "#27272A",
+      "input": "#27272A",
+      "ring": "#00F0FF",
+      "success": "#00FF94",
+      "warning": "#FFB800",
+      "info": "#00F0FF"
+    },
+    "gradients": {
+      "glow_green": "radial-gradient(circle at center, rgba(0, 255, 148, 0.15) 0%, transparent 70%)",
+      "glow_red": "radial-gradient(circle at center, rgba(255, 0, 85, 0.15) 0%, transparent 70%)",
+      "surface_sheen": "linear-gradient(145deg, rgba(255,255,255,0.03) 0%, rgba(255,255,255,0) 100%)"
+    },
+    "instructions": "Implement a strict dark mode. Background is almost pure black (#050505). Cards are slightly lighter (#0B0E14). Use Neon Green (#00FF94) for Buy signals/Profit and Neon Red (#FF0055) for Sell signals/Loss. Primary action color is Cyan (#00F0FF)."
+  },
+  "layout": {
+    "grid_system": "The Control Room Grid (Mode B)",
+    "spacing": {
+      "container_padding": "p-4 md:p-6",
+      "gap": "gap-4",
+      "section_spacing": "py-8"
+    },
+    "border_radius": {
+      "default": "rounded-sm",
+      "card": "rounded-sm",
+      "button": "rounded-none"
+    },
+    "instructions": "Use a dense, data-heavy layout. Avoid large empty spaces in the dashboard view. Use 'rounded-sm' or 'rounded-none' for a sharp, technical look. Borders should be thin (1px) and subtle (border-white/10)."
+  },
+  "components": {
+    "buttons": {
+      "style": "Sharp edges, uppercase text, tracking-widest. Primary buttons should have a subtle glow.",
+      "classes": "rounded-none font-mono uppercase tracking-widest transition-all duration-200 hover:shadow-[0_0_15px_rgba(0,240,255,0.3)]"
+    },
+    "cards": {
+      "style": "Flat, dark background, 1px subtle border. No heavy drop shadows.",
+      "classes": "bg-card border border-border/40 shadow-none rounded-sm"
+    },
+    "inputs": {
+      "style": "Minimalist, bottom border or flat background.",
+      "classes": "bg-secondary/50 border-transparent focus:border-primary rounded-sm font-mono"
+    },
+    "charts": {
+      "library": "Recharts (via Shadcn)",
+      "style": "Minimalist axes, neon lines, gradient fills (opacity 0.1 to 0). Hide grid lines or make them extremely subtle."
+    }
+  },
+  "visual_enhancers": {
+    "glassmorphism": "Use sparingly for overlays (e.g., trade execution modal). Class: 'bg-black/80 backdrop-blur-xl border border-white/10'.",
+    "neon_glow": "Use for active states or live data updates. Text shadow or box shadow.",
+    "scanlines": "Optional: Add a subtle scanline overlay to the background for a retro-terminal feel (opacity 0.02)."
+  },
+  "media": {
+    "image_style": "Dark, moody, high contrast. Use overlays to blend images into the background.",
+    "image_urls": {
+      "backgrounds": [
+        "https://images.pexels.com/photos/159888/pexels-photo-159888.jpeg",
+        "https://images.pexels.com/photos/186461/pexels-photo-186461.jpeg"
+      ],
+      "placeholders": []
+    }
+  },
+  "accessibility": {
+    "contrast": "Ensure text is #E0E0E0 or lighter on dark backgrounds. Avoid dark grey text.",
+    "focus_states": "Visible Cyan ring on focus.",
+    "reduced_motion": "Respect prefers-reduced-motion."
+  },
+  "tech_stack": {
+    "framework": "React",
+    "styling": "Tailwind CSS",
+    "components": "Shadcn UI (.jsx)",
+    "icons": "Lucide React"
+  },
+  "universal_guidelines": [
+    "Do not use gradients for text.",
+    "Avoid 'Inter' font for headings.",
+    "Use 'data-testid' for all interactive elements.",
+    "Use 'sonner' for toasts.",
+    "Components must use named exports.",
+    "Pages must use default exports."
+  ],
+  "instructions_to_main_agent": "You are building a professional Forex Trading Terminal. Prioritize data density and legibility. Use the 'Control Room' grid layout. The aesthetic is 'Cyberpunk Bloomberg' - dark, sharp, neon. Use the provided color palette variables in index.css. Ensure all charts are responsive."
+}
