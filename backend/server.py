@@ -106,6 +106,43 @@ class PositionCalculator(BaseModel):
     risk_percent: Optional[float] = 1.0
     account_balance: Optional[float] = 10000.0
 
+class EconomicIndicator(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    name: str
+    country: str
+    currency: str
+    value: float
+    previous: float
+    change: float
+    impact: str  # "high", "medium", "low"
+    trend: str  # "bullish", "bearish", "neutral"
+    updated: str
+
+class EconomicEvent(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str
+    title: str
+    country: str
+    currency: str
+    date: str
+    time: str
+    impact: str
+    forecast: Optional[str] = None
+    previous: Optional[str] = None
+    actual: Optional[str] = None
+
+class FundamentalAnalysis(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    symbol: str
+    base_currency: str
+    quote_currency: str
+    base_strength: float
+    quote_strength: float
+    fundamental_bias: str
+    confidence: int
+    factors: List[dict]
+    timestamp: str
+
 class PriceAlert(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
