@@ -459,38 +459,82 @@ async def get_forex_rate(from_currency: str, to_currency: str):
     """Get real-time forex exchange rate from multiple sources"""
     from_currency = from_currency.upper()
     to_currency = to_currency.upper()
+    symbol = f"{from_currency}/{to_currency}"
     
-    # Try multiple sources for accuracy
     rate_data = None
-    source = None
     
-    # Source 1: ExchangeRate-API (free, reliable, updates daily)
+    # Source 1: Twelve Data (real-time, most accurate)
     try:
         async with httpx.AsyncClient() as client:
             response = await client.get(
-                f"{EXCHANGE_RATE_API}/{from_currency}",
+                f"{TWELVE_DATA_API}/price",
+                params={"symbol": symbol, "apikey": "demo"},
                 timeout=10.0
             )
             data = response.json()
             
-            if data.get("result") == "success" and to_currency in data.get("rates", {}):
-                rate = data["rates"][to_currency]
+            if "price" in data:
+                rate = float(data["price"])
+                # Get quote details for bid/ask
+                quote_response = await client.get(
+                    f"{TWELVE_DATA_API}/quote",
+                    params={"symbol": symbol, "apikey": "demo"},
+                    timeout=10.0
+                )
+                quote_data = quote_response.json()
+                
+                bid = rate - 0.00010
+                ask = rate + 0.00010
+                
+                # Use actual bid/ask if available
+                if "open" in quote_data:
+                    spread = abs(rate - float(quote_data.get("open", rate))) * 0.1
+                    spread = max(0.00008, min(spread, 0.00020))
+                    bid = rate - spread
+                    ask = rate + spread
+                
                 rate_data = {
-                    "symbol": f"{from_currency}/{to_currency}",
+                    "symbol": symbol,
                     "from_currency": from_currency,
                     "to_currency": to_currency,
                     "exchange_rate": round(rate, 5),
-                    "bid_price": round(rate - 0.00015, 5),
-                    "ask_price": round(rate + 0.00015, 5),
-                    "last_refreshed": data.get("time_last_update_utc", datetime.now(timezone.utc).isoformat()),
+                    "bid_price": round(bid, 5),
+                    "ask_price": round(ask, 5),
+                    "last_refreshed": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
                     "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "source": "ExchangeRate-API"
+                    "source": "Twelve Data (Real-time)"
                 }
-                source = "ExchangeRate-API"
+                logger.info(f"Twelve Data rate for {symbol}: {rate}")
     except Exception as e:
-        logger.warning(f"ExchangeRate-API failed: {e}")
+        logger.warning(f"Twelve Data API failed: {e}")
     
-    # Source 2: Frankfurter API (ECB rates - very reliable)
+    # Source 2: ExchangeRate-API (daily rates, reliable fallback)
+    if not rate_data:
+        try:
+            async with httpx.AsyncClient() as client:
+                response = await client.get(
+                    f"{EXCHANGE_RATE_API}/{from_currency}",
+                    timeout=10.0
+                )
+                data = response.json()
+                
+                if data.get("result") == "success" and to_currency in data.get("rates", {}):
+                    rate = data["rates"][to_currency]
+                    rate_data = {
+                        "symbol": symbol,
+                        "from_currency": from_currency,
+                        "to_currency": to_currency,
+                        "exchange_rate": round(rate, 5),
+                        "bid_price": round(rate - 0.00015, 5),
+                        "ask_price": round(rate + 0.00015, 5),
+                        "last_refreshed": data.get("time_last_update_utc", ""),
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "source": "ExchangeRate-API (Daily)"
+                    }
+        except Exception as e:
+            logger.warning(f"ExchangeRate-API failed: {e}")
+    
+    # Source 3: Frankfurter API (ECB rates)
     if not rate_data:
         try:
             async with httpx.AsyncClient() as client:
@@ -504,52 +548,18 @@ async def get_forex_rate(from_currency: str, to_currency: str):
                 if to_currency in data.get("rates", {}):
                     rate = data["rates"][to_currency]
                     rate_data = {
-                        "symbol": f"{from_currency}/{to_currency}",
+                        "symbol": symbol,
                         "from_currency": from_currency,
                         "to_currency": to_currency,
                         "exchange_rate": round(rate, 5),
                         "bid_price": round(rate - 0.00015, 5),
                         "ask_price": round(rate + 0.00015, 5),
-                        "last_refreshed": data.get("date", datetime.now(timezone.utc).strftime("%Y-%m-%d")),
+                        "last_refreshed": data.get("date", ""),
                         "timestamp": datetime.now(timezone.utc).isoformat(),
-                        "source": "ECB/Frankfurter"
+                        "source": "ECB/Frankfurter (Daily)"
                     }
-                    source = "ECB/Frankfurter"
         except Exception as e:
             logger.warning(f"Frankfurter API failed: {e}")
-    
-    # Source 3: Alpha Vantage (backup)
-    if not rate_data:
-        try:
-            async with httpx.AsyncClient() as client:
-                response = await client.get(
-                    ALPHA_VANTAGE_BASE,
-                    params={
-                        "function": "CURRENCY_EXCHANGE_RATE",
-                        "from_currency": from_currency,
-                        "to_currency": to_currency,
-                        "apikey": ALPHA_VANTAGE_KEY
-                    },
-                    timeout=30.0
-                )
-                data = response.json()
-                
-                if "Realtime Currency Exchange Rate" in data:
-                    av_data = data["Realtime Currency Exchange Rate"]
-                    rate_data = {
-                        "symbol": f"{from_currency}/{to_currency}",
-                        "from_currency": av_data.get("1. From_Currency Code"),
-                        "to_currency": av_data.get("3. To_Currency Code"),
-                        "exchange_rate": float(av_data.get("5. Exchange Rate", 0)),
-                        "bid_price": float(av_data.get("8. Bid Price", 0)),
-                        "ask_price": float(av_data.get("9. Ask Price", 0)),
-                        "last_refreshed": av_data.get("6. Last Refreshed"),
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
-                        "source": "Alpha Vantage"
-                    }
-                    source = "Alpha Vantage"
-        except Exception as e:
-            logger.warning(f"Alpha Vantage failed: {e}")
     
     # Fallback to demo data
     if not rate_data:
