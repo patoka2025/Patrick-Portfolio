@@ -321,6 +321,9 @@ export default function Dashboard() {
                 <IndicatorPanel indicators={indicators} loading={loading} />
               </CardContent>
             </Card>
+
+            {/* Fundamental Analysis */}
+            <FundamentalAnalysis selectedPair={selectedPair} />
           </div>
 
           {/* Right Column - Signals & Alerts */}
