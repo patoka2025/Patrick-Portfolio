@@ -612,6 +612,131 @@ async def get_technical_indicators(from_currency: str, to_currency: str):
 
 # ============ Alerts Endpoints ============
 
+@api_router.get("/forex/tpsl/{from_currency}/{to_currency}")
+async def get_take_profit_stop_loss(from_currency: str, to_currency: str):
+    """Calculate Take Profit and Stop Loss levels for a forex pair"""
+    # Get historical data first
+    historical = await get_historical_data(from_currency, to_currency)
+    
+    if not historical.get("data"):
+        raise HTTPException(status_code=404, detail="No historical data available")
+    
+    prices = [d["close"] for d in historical["data"]]
+    highs = [d["high"] for d in historical["data"]]
+    lows = [d["low"] for d in historical["data"]]
+    current_price = prices[-1] if prices else 0
+    
+    # Get indicators for signal
+    indicators_data = await get_technical_indicators(from_currency, to_currency)
+    signal = indicators_data.get("signal", "HOLD")
+    
+    # Calculate ATR
+    atr = calculate_atr(highs, lows, prices)
+    
+    # Find support/resistance
+    sr_levels = find_support_resistance(prices, highs, lows)
+    
+    # Calculate Bollinger bands
+    bollinger = calculate_bollinger_bands(prices)
+    
+    # Calculate TP/SL levels
+    tp_sl = calculate_tp_sl(current_price, signal, atr, sr_levels, bollinger)
+    
+    return {
+        "symbol": f"{from_currency}/{to_currency}",
+        "current_price": current_price,
+        "signal": signal,
+        **tp_sl,
+        **sr_levels,
+        "atr": atr,
+        "timestamp": datetime.now(timezone.utc).isoformat()
+    }
+
+@api_router.post("/forex/calculate-position")
+async def calculate_position(calc: PositionCalculator, from_currency: str = "EUR", to_currency: str = "USD"):
+    """Calculate position size and TP/SL based on user input"""
+    # Get current market data
+    historical = await get_historical_data(from_currency, to_currency)
+    
+    if not historical.get("data"):
+        raise HTTPException(status_code=404, detail="No historical data available")
+    
+    prices = [d["close"] for d in historical["data"]]
+    highs = [d["high"] for d in historical["data"]]
+    lows = [d["low"] for d in historical["data"]]
+    
+    # Calculate ATR for dynamic levels
+    atr = calculate_atr(highs, lows, prices)
+    sr_levels = find_support_resistance(prices, highs, lows)
+    bollinger = calculate_bollinger_bands(prices)
+    
+    entry = calc.entry_price
+    
+    if atr and atr > 0:
+        sl_distance = atr * 1.5
+        tp1_distance = atr * 1.5
+        tp2_distance = atr * 2.5
+        tp3_distance = atr * 4.0
+    else:
+        sl_distance = entry * 0.003
+        tp1_distance = entry * 0.005
+        tp2_distance = entry * 0.008
+        tp3_distance = entry * 0.012
+    
+    if calc.position_type.lower() == "buy":
+        stop_loss = entry - sl_distance
+        take_profit_1 = entry + tp1_distance
+        take_profit_2 = entry + tp2_distance
+        take_profit_3 = entry + tp3_distance
+        
+        # Adjust with support/resistance
+        if sr_levels.get("support_1") and sr_levels["support_1"] < entry:
+            stop_loss = max(stop_loss, sr_levels["support_1"] - (entry * 0.0005))
+        
+        risk_pips = (entry - stop_loss) * 10000  # For 4-decimal pairs
+        reward_1_pips = (take_profit_1 - entry) * 10000
+        reward_2_pips = (take_profit_2 - entry) * 10000
+        reward_3_pips = (take_profit_3 - entry) * 10000
+    else:
+        stop_loss = entry + sl_distance
+        take_profit_1 = entry - tp1_distance
+        take_profit_2 = entry - tp2_distance
+        take_profit_3 = entry - tp3_distance
+        
+        # Adjust with support/resistance
+        if sr_levels.get("resistance_1") and sr_levels["resistance_1"] > entry:
+            stop_loss = min(stop_loss, sr_levels["resistance_1"] + (entry * 0.0005))
+        
+        risk_pips = (stop_loss - entry) * 10000
+        reward_1_pips = (entry - take_profit_1) * 10000
+        reward_2_pips = (entry - take_profit_2) * 10000
+        reward_3_pips = (entry - take_profit_3) * 10000
+    
+    # Calculate position size based on risk
+    risk_amount = calc.account_balance * (calc.risk_percent / 100)
+    pip_value = 10  # Standard lot pip value for major pairs
+    position_size = risk_amount / (risk_pips * pip_value) if risk_pips > 0 else 0
+    
+    return {
+        "entry_price": round(entry, 5),
+        "position_type": calc.position_type,
+        "stop_loss": round(stop_loss, 5),
+        "take_profit_1": round(take_profit_1, 5),
+        "take_profit_2": round(take_profit_2, 5),
+        "take_profit_3": round(take_profit_3, 5),
+        "risk_pips": round(risk_pips, 1),
+        "reward_1_pips": round(reward_1_pips, 1),
+        "reward_2_pips": round(reward_2_pips, 1),
+        "reward_3_pips": round(reward_3_pips, 1),
+        "risk_reward_1": round(reward_1_pips / risk_pips, 2) if risk_pips > 0 else 0,
+        "risk_reward_2": round(reward_2_pips / risk_pips, 2) if risk_pips > 0 else 0,
+        "risk_reward_3": round(reward_3_pips / risk_pips, 2) if risk_pips > 0 else 0,
+        "suggested_lot_size": round(position_size, 2),
+        "risk_amount": round(risk_amount, 2),
+        "atr": atr,
+        "timestamp": datetime.now(timezone.utc).isoformat()
+    }
+
 @api_router.post("/alerts", response_model=PriceAlert)
 async def create_alert(alert_data: AlertCreate):
     """Create a new price alert"""
