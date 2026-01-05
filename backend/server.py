@@ -390,12 +390,12 @@ def generate_demo_historical(from_currency: str, to_currency: str) -> dict:
         date = date.replace(day=max(1, date.day - (99 - i)))
         
         # Random walk
-        change = np.random.uniform(-0.005, 0.005)
+        change = random.uniform(-0.005, 0.005)
         current_rate = current_rate * (1 + change)
         
-        high = current_rate * (1 + abs(np.random.uniform(0, 0.003)))
-        low = current_rate * (1 - abs(np.random.uniform(0, 0.003)))
-        open_price = current_rate * (1 + np.random.uniform(-0.002, 0.002))
+        high = current_rate * (1 + abs(random.uniform(0, 0.003)))
+        low = current_rate * (1 - abs(random.uniform(0, 0.003)))
+        open_price = current_rate * (1 + random.uniform(-0.002, 0.002))
         
         historical.append({
             "date": date.strftime("%Y-%m-%d"),
