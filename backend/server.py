@@ -25,7 +25,8 @@ db = client[os.environ['DB_NAME']]
 ALPHA_VANTAGE_KEY = os.environ.get('ALPHA_VANTAGE_KEY', '')
 ALPHA_VANTAGE_BASE = 'https://www.alphavantage.co/query'
 
-# Alternative free forex APIs for better accuracy
+# Real-time forex APIs
+TWELVE_DATA_API = 'https://api.twelvedata.com'
 FRANKFURTER_API = 'https://api.frankfurter.app'
 EXCHANGE_RATE_API = 'https://open.er-api.com/v6/latest'
 
