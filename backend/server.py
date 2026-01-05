@@ -27,6 +27,7 @@ ALPHA_VANTAGE_BASE = 'https://www.alphavantage.co/query'
 
 # Real-time forex APIs
 TWELVE_DATA_API = 'https://api.twelvedata.com'
+TWELVE_DATA_KEY = os.environ.get('TWELVE_DATA_KEY', 'demo')
 FRANKFURTER_API = 'https://api.frankfurter.app'
 EXCHANGE_RATE_API = 'https://open.er-api.com/v6/latest'
 
