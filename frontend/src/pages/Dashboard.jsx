@@ -305,6 +305,13 @@ export default function Dashboard() {
               loading={loading}
             />
 
+            {/* Take Profit / Stop Loss */}
+            <TakeProfitStopLoss
+              selectedPair={selectedPair}
+              currentPrice={currentRate?.exchange_rate}
+              signal={indicators.signal}
+            />
+
             {/* Alerts Panel */}
             <Card className="trading-card" data-testid="alerts-card">
               <CardHeader className="pb-2">
