@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, BackgroundTasks
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,10 +6,12 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from typing import List, Optional
 import uuid
 from datetime import datetime, timezone
-
+import httpx
+import numpy as np
+import asyncio
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -19,52 +21,514 @@ mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
+# Alpha Vantage API
+ALPHA_VANTAGE_KEY = os.environ.get('ALPHA_VANTAGE_KEY', '')
+ALPHA_VANTAGE_BASE = 'https://www.alphavantage.co/query'
+
+# Create the main app
 app = FastAPI()
 
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
+# ============ Models ============
+
+class ForexPair(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    symbol: str
+    from_currency: str
+    to_currency: str
+    exchange_rate: float
+    bid_price: float
+    ask_price: float
+    last_refreshed: str
+    timestamp: str
+
+class TechnicalIndicators(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    symbol: str
+    rsi: Optional[float] = None
+    macd: Optional[float] = None
+    macd_signal: Optional[float] = None
+    macd_histogram: Optional[float] = None
+    sma_20: Optional[float] = None
+    sma_50: Optional[float] = None
+    ema_12: Optional[float] = None
+    ema_26: Optional[float] = None
+    upper_band: Optional[float] = None
+    middle_band: Optional[float] = None
+    lower_band: Optional[float] = None
+    signal: str = "HOLD"
+    signal_strength: int = 0
+    timestamp: str
+
+class PriceAlert(BaseModel):
+    model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    symbol: str
+    condition: str  # "above" or "below"
+    target_price: float
+    is_active: bool = True
+    is_triggered: bool = False
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    triggered_at: Optional[str] = None
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class AlertCreate(BaseModel):
+    symbol: str
+    condition: str
+    target_price: float
 
-# Add your routes to the router instead of directly to app
+class HistoricalData(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    symbol: str
+    data: List[dict]
+    timestamp: str
+
+# ============ Technical Indicator Calculations ============
+
+def calculate_rsi(prices: List[float], period: int = 14) -> Optional[float]:
+    if len(prices) < period + 1:
+        return None
+    
+    deltas = np.diff(prices)
+    gains = np.where(deltas > 0, deltas, 0)
+    losses = np.where(deltas < 0, -deltas, 0)
+    
+    avg_gain = np.mean(gains[-period:])
+    avg_loss = np.mean(losses[-period:])
+    
+    if avg_loss == 0:
+        return 100.0
+    
+    rs = avg_gain / avg_loss
+    rsi = 100 - (100 / (1 + rs))
+    return round(rsi, 2)
+
+def calculate_sma(prices: List[float], period: int) -> Optional[float]:
+    if len(prices) < period:
+        return None
+    return round(np.mean(prices[-period:]), 5)
+
+def calculate_ema(prices: List[float], period: int) -> Optional[float]:
+    if len(prices) < period:
+        return None
+    
+    multiplier = 2 / (period + 1)
+    ema = prices[0]
+    
+    for price in prices[1:]:
+        ema = (price - ema) * multiplier + ema
+    
+    return round(ema, 5)
+
+def calculate_macd(prices: List[float]) -> dict:
+    if len(prices) < 26:
+        return {"macd": None, "signal": None, "histogram": None}
+    
+    ema_12 = calculate_ema(prices, 12)
+    ema_26 = calculate_ema(prices, 26)
+    
+    if ema_12 is None or ema_26 is None:
+        return {"macd": None, "signal": None, "histogram": None}
+    
+    macd_line = ema_12 - ema_26
+    
+    # Calculate signal line (9-period EMA of MACD)
+    macd_values = []
+    for i in range(26, len(prices)):
+        e12 = calculate_ema(prices[:i+1], 12)
+        e26 = calculate_ema(prices[:i+1], 26)
+        if e12 and e26:
+            macd_values.append(e12 - e26)
+    
+    signal_line = calculate_ema(macd_values, 9) if len(macd_values) >= 9 else macd_line
+    histogram = macd_line - (signal_line or 0)
+    
+    return {
+        "macd": round(macd_line, 5),
+        "signal": round(signal_line, 5) if signal_line else None,
+        "histogram": round(histogram, 5)
+    }
+
+def calculate_bollinger_bands(prices: List[float], period: int = 20, std_dev: int = 2) -> dict:
+    if len(prices) < period:
+        return {"upper": None, "middle": None, "lower": None}
+    
+    sma = np.mean(prices[-period:])
+    std = np.std(prices[-period:])
+    
+    return {
+        "upper": round(sma + (std_dev * std), 5),
+        "middle": round(sma, 5),
+        "lower": round(sma - (std_dev * std), 5)
+    }
+
+def generate_signal(indicators: dict) -> dict:
+    signals = []
+    signal_strength = 0
+    
+    # RSI signals
+    if indicators.get("rsi"):
+        rsi = indicators["rsi"]
+        if rsi < 30:
+            signals.append("BUY")
+            signal_strength += 2
+        elif rsi > 70:
+            signals.append("SELL")
+            signal_strength -= 2
+        elif rsi < 40:
+            signals.append("BUY")
+            signal_strength += 1
+        elif rsi > 60:
+            signals.append("SELL")
+            signal_strength -= 1
+    
+    # MACD signals
+    if indicators.get("macd_histogram"):
+        hist = indicators["macd_histogram"]
+        if hist > 0:
+            signals.append("BUY")
+            signal_strength += 1
+        else:
+            signals.append("SELL")
+            signal_strength -= 1
+    
+    # Moving Average signals
+    sma_20 = indicators.get("sma_20")
+    sma_50 = indicators.get("sma_50")
+    if sma_20 and sma_50:
+        if sma_20 > sma_50:
+            signals.append("BUY")
+            signal_strength += 1
+        else:
+            signals.append("SELL")
+            signal_strength -= 1
+    
+    # Bollinger Band signals
+    if indicators.get("upper_band") and indicators.get("lower_band"):
+        current_price = indicators.get("current_price", 0)
+        if current_price and current_price <= indicators["lower_band"]:
+            signals.append("BUY")
+            signal_strength += 2
+        elif current_price and current_price >= indicators["upper_band"]:
+            signals.append("SELL")
+            signal_strength -= 2
+    
+    # Determine overall signal
+    if signal_strength >= 3:
+        overall_signal = "STRONG_BUY"
+    elif signal_strength >= 1:
+        overall_signal = "BUY"
+    elif signal_strength <= -3:
+        overall_signal = "STRONG_SELL"
+    elif signal_strength <= -1:
+        overall_signal = "SELL"
+    else:
+        overall_signal = "HOLD"
+    
+    return {"signal": overall_signal, "strength": signal_strength}
+
+# ============ API Endpoints ============
+
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "Forex Trading Terminal API"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+@api_router.get("/forex/pairs")
+async def get_forex_pairs():
+    """Get list of supported forex pairs"""
+    pairs = [
+        {"symbol": "EUR/USD", "from": "EUR", "to": "USD", "name": "Euro/US Dollar"},
+        {"symbol": "GBP/USD", "from": "GBP", "to": "USD", "name": "British Pound/US Dollar"},
+        {"symbol": "USD/JPY", "from": "USD", "to": "JPY", "name": "US Dollar/Japanese Yen"},
+    ]
+    return pairs
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
+@api_router.get("/forex/rate/{from_currency}/{to_currency}")
+async def get_forex_rate(from_currency: str, to_currency: str):
+    """Get real-time forex exchange rate"""
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                ALPHA_VANTAGE_BASE,
+                params={
+                    "function": "CURRENCY_EXCHANGE_RATE",
+                    "from_currency": from_currency.upper(),
+                    "to_currency": to_currency.upper(),
+                    "apikey": ALPHA_VANTAGE_KEY
+                },
+                timeout=30.0
+            )
+            data = response.json()
+            
+            if "Realtime Currency Exchange Rate" in data:
+                rate_data = data["Realtime Currency Exchange Rate"]
+                return {
+                    "symbol": f"{from_currency}/{to_currency}",
+                    "from_currency": rate_data.get("1. From_Currency Code"),
+                    "to_currency": rate_data.get("3. To_Currency Code"),
+                    "exchange_rate": float(rate_data.get("5. Exchange Rate", 0)),
+                    "bid_price": float(rate_data.get("8. Bid Price", 0)),
+                    "ask_price": float(rate_data.get("9. Ask Price", 0)),
+                    "last_refreshed": rate_data.get("6. Last Refreshed"),
+                    "timestamp": datetime.now(timezone.utc).isoformat()
+                }
+            elif "Note" in data:
+                # API rate limit hit - return cached or demo data
+                logger.warning(f"Alpha Vantage rate limit: {data['Note']}")
+                return get_demo_rate(from_currency, to_currency)
+            else:
+                return get_demo_rate(from_currency, to_currency)
+                
+    except Exception as e:
+        logger.error(f"Error fetching forex rate: {e}")
+        return get_demo_rate(from_currency, to_currency)
+
+def get_demo_rate(from_currency: str, to_currency: str) -> dict:
+    """Return demo/cached rates when API is unavailable"""
+    demo_rates = {
+        "EUR/USD": 1.0856,
+        "GBP/USD": 1.2734,
+        "USD/JPY": 149.85,
+    }
+    symbol = f"{from_currency}/{to_currency}"
+    base_rate = demo_rates.get(symbol, 1.0)
     
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
+    # Add small random variation
+    variation = np.random.uniform(-0.002, 0.002)
+    rate = base_rate * (1 + variation)
     
-    return status_checks
+    return {
+        "symbol": symbol,
+        "from_currency": from_currency,
+        "to_currency": to_currency,
+        "exchange_rate": round(rate, 5),
+        "bid_price": round(rate - 0.0002, 5),
+        "ask_price": round(rate + 0.0002, 5),
+        "last_refreshed": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "is_demo": True
+    }
+
+@api_router.get("/forex/historical/{from_currency}/{to_currency}")
+async def get_historical_data(from_currency: str, to_currency: str, outputsize: str = "compact"):
+    """Get historical forex data for charting"""
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                ALPHA_VANTAGE_BASE,
+                params={
+                    "function": "FX_DAILY",
+                    "from_symbol": from_currency.upper(),
+                    "to_symbol": to_currency.upper(),
+                    "outputsize": outputsize,
+                    "apikey": ALPHA_VANTAGE_KEY
+                },
+                timeout=30.0
+            )
+            data = response.json()
+            
+            if "Time Series FX (Daily)" in data:
+                time_series = data["Time Series FX (Daily)"]
+                historical = []
+                
+                for date, values in sorted(time_series.items(), reverse=True)[:100]:
+                    historical.append({
+                        "date": date,
+                        "open": float(values["1. open"]),
+                        "high": float(values["2. high"]),
+                        "low": float(values["3. low"]),
+                        "close": float(values["4. close"]),
+                    })
+                
+                return {
+                    "symbol": f"{from_currency}/{to_currency}",
+                    "data": list(reversed(historical)),
+                    "timestamp": datetime.now(timezone.utc).isoformat()
+                }
+            elif "Note" in data:
+                logger.warning(f"Alpha Vantage rate limit: {data['Note']}")
+                return generate_demo_historical(from_currency, to_currency)
+            else:
+                return generate_demo_historical(from_currency, to_currency)
+                
+    except Exception as e:
+        logger.error(f"Error fetching historical data: {e}")
+        return generate_demo_historical(from_currency, to_currency)
+
+def generate_demo_historical(from_currency: str, to_currency: str) -> dict:
+    """Generate demo historical data"""
+    base_rates = {
+        "EUR/USD": 1.0856,
+        "GBP/USD": 1.2734,
+        "USD/JPY": 149.85,
+    }
+    symbol = f"{from_currency}/{to_currency}"
+    base_rate = base_rates.get(symbol, 1.0)
+    
+    historical = []
+    current_rate = base_rate
+    
+    for i in range(100):
+        date = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        date = date.replace(day=max(1, date.day - (99 - i)))
+        
+        # Random walk
+        change = np.random.uniform(-0.005, 0.005)
+        current_rate = current_rate * (1 + change)
+        
+        high = current_rate * (1 + abs(np.random.uniform(0, 0.003)))
+        low = current_rate * (1 - abs(np.random.uniform(0, 0.003)))
+        open_price = current_rate * (1 + np.random.uniform(-0.002, 0.002))
+        
+        historical.append({
+            "date": date.strftime("%Y-%m-%d"),
+            "open": round(open_price, 5),
+            "high": round(high, 5),
+            "low": round(low, 5),
+            "close": round(current_rate, 5),
+        })
+    
+    return {
+        "symbol": symbol,
+        "data": historical,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "is_demo": True
+    }
+
+@api_router.get("/forex/indicators/{from_currency}/{to_currency}")
+async def get_technical_indicators(from_currency: str, to_currency: str):
+    """Calculate technical indicators for a forex pair"""
+    # Get historical data first
+    historical = await get_historical_data(from_currency, to_currency)
+    
+    if not historical.get("data"):
+        raise HTTPException(status_code=404, detail="No historical data available")
+    
+    prices = [d["close"] for d in historical["data"]]
+    current_price = prices[-1] if prices else 0
+    
+    # Calculate indicators
+    rsi = calculate_rsi(prices)
+    macd_data = calculate_macd(prices)
+    sma_20 = calculate_sma(prices, 20)
+    sma_50 = calculate_sma(prices, 50)
+    ema_12 = calculate_ema(prices, 12)
+    ema_26 = calculate_ema(prices, 26)
+    bollinger = calculate_bollinger_bands(prices)
+    
+    indicators = {
+        "rsi": rsi,
+        "macd": macd_data["macd"],
+        "macd_signal": macd_data["signal"],
+        "macd_histogram": macd_data["histogram"],
+        "sma_20": sma_20,
+        "sma_50": sma_50,
+        "ema_12": ema_12,
+        "ema_26": ema_26,
+        "upper_band": bollinger["upper"],
+        "middle_band": bollinger["middle"],
+        "lower_band": bollinger["lower"],
+        "current_price": current_price
+    }
+    
+    signal_data = generate_signal(indicators)
+    
+    return {
+        "symbol": f"{from_currency}/{to_currency}",
+        **indicators,
+        "signal": signal_data["signal"],
+        "signal_strength": signal_data["strength"],
+        "timestamp": datetime.now(timezone.utc).isoformat()
+    }
+
+# ============ Alerts Endpoints ============
+
+@api_router.post("/alerts", response_model=PriceAlert)
+async def create_alert(alert_data: AlertCreate):
+    """Create a new price alert"""
+    alert = PriceAlert(
+        symbol=alert_data.symbol,
+        condition=alert_data.condition,
+        target_price=alert_data.target_price
+    )
+    
+    doc = alert.model_dump()
+    await db.alerts.insert_one(doc)
+    
+    return alert
+
+@api_router.get("/alerts", response_model=List[PriceAlert])
+async def get_alerts():
+    """Get all price alerts"""
+    alerts = await db.alerts.find({}, {"_id": 0}).to_list(100)
+    return alerts
+
+@api_router.delete("/alerts/{alert_id}")
+async def delete_alert(alert_id: str):
+    """Delete a price alert"""
+    result = await db.alerts.delete_one({"id": alert_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    return {"message": "Alert deleted successfully"}
+
+@api_router.put("/alerts/{alert_id}/toggle")
+async def toggle_alert(alert_id: str):
+    """Toggle alert active status"""
+    alert = await db.alerts.find_one({"id": alert_id}, {"_id": 0})
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    
+    new_status = not alert.get("is_active", True)
+    await db.alerts.update_one(
+        {"id": alert_id},
+        {"$set": {"is_active": new_status}}
+    )
+    
+    return {"message": "Alert toggled", "is_active": new_status}
+
+@api_router.post("/alerts/check")
+async def check_alerts():
+    """Check all active alerts against current prices"""
+    alerts = await db.alerts.find({"is_active": True, "is_triggered": False}, {"_id": 0}).to_list(100)
+    triggered = []
+    
+    for alert in alerts:
+        symbol_parts = alert["symbol"].split("/")
+        if len(symbol_parts) != 2:
+            continue
+            
+        rate = await get_forex_rate(symbol_parts[0], symbol_parts[1])
+        current_price = rate.get("exchange_rate", 0)
+        
+        should_trigger = False
+        if alert["condition"] == "above" and current_price >= alert["target_price"]:
+            should_trigger = True
+        elif alert["condition"] == "below" and current_price <= alert["target_price"]:
+            should_trigger = True
+        
+        if should_trigger:
+            await db.alerts.update_one(
+                {"id": alert["id"]},
+                {"$set": {
+                    "is_triggered": True,
+                    "triggered_at": datetime.now(timezone.utc).isoformat()
+                }}
+            )
+            triggered.append({
+                **alert,
+                "current_price": current_price,
+                "triggered_at": datetime.now(timezone.utc).isoformat()
+            })
+    
+    return {"triggered_alerts": triggered}
 
 # Include the router in the main app
 app.include_router(api_router)
@@ -76,13 +540,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
