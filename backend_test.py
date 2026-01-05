@@ -328,6 +328,15 @@ class ForexAPITester:
         
         self.test_check_alerts()
 
+        # Test Take Profit/Stop Loss functionality
+        print("\n🎯 Testing Take Profit/Stop Loss Features...")
+        for from_curr, to_curr in pairs:
+            self.test_take_profit_stop_loss(from_curr, to_curr)
+            self.test_calculate_position(from_curr, to_curr)
+        
+        # Test SELL position calculation
+        self.test_calculate_position_sell("EUR", "USD")
+
         # Print summary
         print("=" * 60)
         print(f"📊 Test Summary: {self.tests_passed}/{self.tests_run} tests passed")
