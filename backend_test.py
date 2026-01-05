@@ -301,6 +301,124 @@ class ForexAPITester:
             self.log_test(f"Calculate Position SELL {from_currency}/{to_currency}", False, str(e))
             return False
 
+    def test_fundamental_analysis(self, from_currency="EUR", to_currency="USD"):
+        """Test fundamental analysis endpoint"""
+        try:
+            response = requests.get(f"{self.base_url}/fundamental/analysis/{from_currency}/{to_currency}", timeout=15)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                required_fields = [
+                    "symbol", "base_currency", "quote_currency", 
+                    "base_strength", "quote_strength", "fundamental_bias", 
+                    "confidence", "strength_differential", "factors"
+                ]
+                present_fields = [field for field in required_fields if field in data and data[field] is not None]
+                missing_fields = [field for field in required_fields if field not in data or data[field] is None]
+                details += f", Present fields: {len(present_fields)}/{len(required_fields)}"
+                details += f", Bias: {data.get('fundamental_bias')}, Confidence: {data.get('confidence')}%"
+                details += f", Base Strength: {data.get('base_strength')}, Quote Strength: {data.get('quote_strength')}"
+                if missing_fields:
+                    details += f", Missing: {missing_fields[:3]}"
+                success = len(present_fields) >= len(required_fields) * 0.8  # At least 80% of fields should be present
+                # Check if bias is valid
+                valid_bias = data.get('fundamental_bias') in ['BUY', 'SELL', 'NEUTRAL', 'STRONG_BUY', 'STRONG_SELL']
+                success = success and valid_bias
+                if not valid_bias:
+                    details += f", Invalid bias: {data.get('fundamental_bias')}"
+            self.log_test(f"Fundamental Analysis {from_currency}/{to_currency}", success, details)
+            return success, response.json() if success else {}
+        except Exception as e:
+            self.log_test(f"Fundamental Analysis {from_currency}/{to_currency}", False, str(e))
+            return False, {}
+
+    def test_economic_indicators(self, currency="USD"):
+        """Test economic indicators endpoint"""
+        try:
+            response = requests.get(f"{self.base_url}/fundamental/indicators/{currency}", timeout=10)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                success = isinstance(data, list) and len(data) > 0
+                if success:
+                    # Check first indicator structure
+                    indicator = data[0]
+                    required_fields = ["key", "name", "currency", "value", "previous", "change", "impact", "trend"]
+                    present_fields = [field for field in required_fields if field in indicator]
+                    missing_fields = [field for field in required_fields if field not in indicator]
+                    details += f", Indicators count: {len(data)}"
+                    details += f", Sample indicator: {indicator.get('name')}"
+                    details += f", Value: {indicator.get('value')}, Impact: {indicator.get('impact')}"
+                    if missing_fields:
+                        details += f", Missing fields: {missing_fields}"
+                    success = len(present_fields) >= len(required_fields) * 0.8
+                else:
+                    details += ", No indicators returned"
+            self.log_test(f"Economic Indicators {currency}", success, details)
+            return success, response.json() if success else []
+        except Exception as e:
+            self.log_test(f"Economic Indicators {currency}", False, str(e))
+            return False, []
+
+    def test_economic_calendar(self):
+        """Test economic calendar endpoint"""
+        try:
+            response = requests.get(f"{self.base_url}/fundamental/calendar", timeout=10)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                success = isinstance(data, list) and len(data) > 0
+                if success:
+                    # Check first event structure
+                    event = data[0]
+                    required_fields = ["id", "title", "country", "currency", "date", "time", "impact"]
+                    present_fields = [field for field in required_fields if field in event]
+                    missing_fields = [field for field in required_fields if field not in event]
+                    details += f", Events count: {len(data)}"
+                    details += f", Sample event: {event.get('title')}"
+                    details += f", Currency: {event.get('currency')}, Impact: {event.get('impact')}"
+                    if missing_fields:
+                        details += f", Missing fields: {missing_fields}"
+                    success = len(present_fields) >= len(required_fields) * 0.8
+                else:
+                    details += ", No events returned"
+            self.log_test("Economic Calendar", success, details)
+            return success, response.json() if success else []
+        except Exception as e:
+            self.log_test("Economic Calendar", False, str(e))
+            return False, []
+
+    def test_currency_strength(self, currency="USD"):
+        """Test currency strength endpoint"""
+        try:
+            response = requests.get(f"{self.base_url}/fundamental/strength/{currency}", timeout=10)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                required_fields = ["currency", "strength", "trend", "factors"]
+                present_fields = [field for field in required_fields if field in data]
+                missing_fields = [field for field in required_fields if field not in data]
+                details += f", Currency: {data.get('currency')}"
+                details += f", Strength: {data.get('strength')}, Trend: {data.get('trend')}"
+                details += f", Factors count: {len(data.get('factors', []))}"
+                if missing_fields:
+                    details += f", Missing fields: {missing_fields}"
+                success = len(present_fields) >= len(required_fields) * 0.8
+                # Validate strength is between 0-100
+                strength = data.get('strength', 0)
+                if not (0 <= strength <= 100):
+                    success = False
+                    details += f", Invalid strength value: {strength}"
+            self.log_test(f"Currency Strength {currency}", success, details)
+            return success, response.json() if success else {}
+        except Exception as e:
+            self.log_test(f"Currency Strength {currency}", False, str(e))
+            return False, {}
+
     def run_comprehensive_test(self):
         """Run all tests in sequence"""
         print("🚀 Starting Forex Trading API Tests...")
