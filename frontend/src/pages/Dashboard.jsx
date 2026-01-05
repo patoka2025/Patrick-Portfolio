@@ -20,6 +20,7 @@ import PriceChart from "@/components/PriceChart";
 import IndicatorPanel from "@/components/IndicatorPanel";
 import AlertsPanel from "@/components/AlertsPanel";
 import SignalCard from "@/components/SignalCard";
+import TakeProfitStopLoss from "@/components/TakeProfitStopLoss";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
