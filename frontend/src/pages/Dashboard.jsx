@@ -21,6 +21,8 @@ import IndicatorPanel from "@/components/IndicatorPanel";
 import AlertsPanel from "@/components/AlertsPanel";
 import SignalCard from "@/components/SignalCard";
 import TakeProfitStopLoss from "@/components/TakeProfitStopLoss";
+import SoundControl from "@/components/SoundControl";
+import useTradingSound from "@/hooks/useTradingSound";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
