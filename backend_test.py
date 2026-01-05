@@ -208,6 +208,99 @@ class ForexAPITester:
             self.log_test("Check Alerts", False, str(e))
             return False
 
+    def test_take_profit_stop_loss(self, from_currency="EUR", to_currency="USD"):
+        """Test Take Profit/Stop Loss endpoint"""
+        try:
+            response = requests.get(f"{self.base_url}/forex/tpsl/{from_currency}/{to_currency}", timeout=20)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                required_fields = [
+                    "symbol", "current_price", "signal",
+                    "buy_entry", "buy_stop_loss", "buy_take_profit_1", "buy_take_profit_2", "buy_take_profit_3",
+                    "buy_risk_reward_1", "buy_risk_reward_2", "buy_risk_reward_3",
+                    "sell_entry", "sell_stop_loss", "sell_take_profit_1", "sell_take_profit_2", "sell_take_profit_3",
+                    "sell_risk_reward_1", "sell_risk_reward_2", "sell_risk_reward_3",
+                    "support_1", "support_2", "resistance_1", "resistance_2"
+                ]
+                present_fields = [field for field in required_fields if field in data and data[field] is not None]
+                missing_fields = [field for field in required_fields if field not in data or data[field] is None]
+                details += f", Present fields: {len(present_fields)}/{len(required_fields)}"
+                details += f", Signal: {data.get('signal')}, Current Price: {data.get('current_price')}"
+                if missing_fields:
+                    details += f", Missing: {missing_fields[:5]}"  # Show first 5 missing fields
+                success = len(present_fields) >= len(required_fields) * 0.8  # At least 80% of fields should be present
+            self.log_test(f"TP/SL Levels {from_currency}/{to_currency}", success, details)
+            return success, response.json() if success else {}
+        except Exception as e:
+            self.log_test(f"TP/SL Levels {from_currency}/{to_currency}", False, str(e))
+            return False, {}
+
+    def test_calculate_position(self, from_currency="EUR", to_currency="USD"):
+        """Test position calculator endpoint"""
+        try:
+            payload = {
+                "entry_price": 1.08500,
+                "position_type": "buy",
+                "risk_percent": 1.0,
+                "account_balance": 10000.0
+            }
+            response = requests.post(
+                f"{self.base_url}/forex/calculate-position?from_currency={from_currency}&to_currency={to_currency}",
+                json=payload,
+                timeout=20
+            )
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                required_fields = [
+                    "entry_price", "position_type", "stop_loss",
+                    "take_profit_1", "take_profit_2", "take_profit_3",
+                    "risk_pips", "reward_1_pips", "reward_2_pips", "reward_3_pips",
+                    "risk_reward_1", "risk_reward_2", "risk_reward_3",
+                    "suggested_lot_size", "risk_amount"
+                ]
+                present_fields = [field for field in required_fields if field in data and data[field] is not None]
+                missing_fields = [field for field in required_fields if field not in data or data[field] is None]
+                details += f", Present fields: {len(present_fields)}/{len(required_fields)}"
+                details += f", Position: {data.get('position_type')}, Lot Size: {data.get('suggested_lot_size')}"
+                if missing_fields:
+                    details += f", Missing: {missing_fields[:3]}"  # Show first 3 missing fields
+                success = len(present_fields) >= len(required_fields) * 0.8  # At least 80% of fields should be present
+            self.log_test(f"Calculate Position {from_currency}/{to_currency}", success, details)
+            return success, response.json() if success else {}
+        except Exception as e:
+            self.log_test(f"Calculate Position {from_currency}/{to_currency}", False, str(e))
+            return False, {}
+
+    def test_calculate_position_sell(self, from_currency="EUR", to_currency="USD"):
+        """Test position calculator endpoint with SELL position"""
+        try:
+            payload = {
+                "entry_price": 1.08500,
+                "position_type": "sell",
+                "risk_percent": 2.0,
+                "account_balance": 5000.0
+            }
+            response = requests.post(
+                f"{self.base_url}/forex/calculate-position?from_currency={from_currency}&to_currency={to_currency}",
+                json=payload,
+                timeout=20
+            )
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                success = data.get("position_type") == "sell" and data.get("suggested_lot_size") is not None
+                details += f", Position: {data.get('position_type')}, Lot Size: {data.get('suggested_lot_size')}"
+            self.log_test(f"Calculate Position SELL {from_currency}/{to_currency}", success, details)
+            return success
+        except Exception as e:
+            self.log_test(f"Calculate Position SELL {from_currency}/{to_currency}", False, str(e))
+            return False
+
     def run_comprehensive_test(self):
         """Run all tests in sequence"""
         print("🚀 Starting Forex Trading API Tests...")
