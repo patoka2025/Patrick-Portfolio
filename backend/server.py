@@ -311,7 +311,7 @@ def get_demo_rate(from_currency: str, to_currency: str) -> dict:
     base_rate = demo_rates.get(symbol, 1.0)
     
     # Add small random variation
-    variation = np.random.uniform(-0.002, 0.002)
+    variation = random.uniform(-0.002, 0.002)
     rate = base_rate * (1 + variation)
     
     return {
