@@ -69,6 +69,43 @@ class TechnicalIndicators(BaseModel):
     signal_strength: int = 0
     timestamp: str
 
+class TakeProfitStopLoss(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    symbol: str
+    current_price: float
+    signal: str
+    # For BUY positions
+    buy_entry: float
+    buy_stop_loss: float
+    buy_take_profit_1: float
+    buy_take_profit_2: float
+    buy_take_profit_3: float
+    buy_risk_reward_1: float
+    buy_risk_reward_2: float
+    buy_risk_reward_3: float
+    # For SELL positions
+    sell_entry: float
+    sell_stop_loss: float
+    sell_take_profit_1: float
+    sell_take_profit_2: float
+    sell_take_profit_3: float
+    sell_risk_reward_1: float
+    sell_risk_reward_2: float
+    sell_risk_reward_3: float
+    # Support/Resistance levels
+    support_1: float
+    support_2: float
+    resistance_1: float
+    resistance_2: float
+    atr: Optional[float] = None
+    timestamp: str
+
+class PositionCalculator(BaseModel):
+    entry_price: float
+    position_type: str  # "buy" or "sell"
+    risk_percent: Optional[float] = 1.0
+    account_balance: Optional[float] = 10000.0
+
 class PriceAlert(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
