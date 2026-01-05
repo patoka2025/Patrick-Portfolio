@@ -216,6 +216,121 @@ def calculate_bollinger_bands(prices: List[float], period: int = 20, std_dev: in
         "lower": round(sma - (std_dev * std), 5)
     }
 
+def calculate_atr(highs: List[float], lows: List[float], closes: List[float], period: int = 14) -> Optional[float]:
+    """Calculate Average True Range for volatility-based TP/SL"""
+    if len(highs) < period + 1:
+        return None
+    
+    true_ranges = []
+    for i in range(1, len(highs)):
+        high_low = highs[i] - lows[i]
+        high_close = abs(highs[i] - closes[i-1])
+        low_close = abs(lows[i] - closes[i-1])
+        true_ranges.append(max(high_low, high_close, low_close))
+    
+    if len(true_ranges) < period:
+        return None
+    
+    return round(sum(true_ranges[-period:]) / period, 5)
+
+def find_support_resistance(prices: List[float], highs: List[float], lows: List[float]) -> dict:
+    """Find key support and resistance levels"""
+    if len(prices) < 20:
+        return {"support_1": None, "support_2": None, "resistance_1": None, "resistance_2": None}
+    
+    # Recent lows for support
+    recent_lows = sorted(lows[-30:])
+    support_1 = recent_lows[2] if len(recent_lows) > 2 else min(lows[-20:])
+    support_2 = recent_lows[5] if len(recent_lows) > 5 else support_1 * 0.998
+    
+    # Recent highs for resistance
+    recent_highs = sorted(highs[-30:], reverse=True)
+    resistance_1 = recent_highs[2] if len(recent_highs) > 2 else max(highs[-20:])
+    resistance_2 = recent_highs[5] if len(recent_highs) > 5 else resistance_1 * 1.002
+    
+    return {
+        "support_1": round(support_1, 5),
+        "support_2": round(support_2, 5),
+        "resistance_1": round(resistance_1, 5),
+        "resistance_2": round(resistance_2, 5)
+    }
+
+def calculate_tp_sl(current_price: float, signal: str, atr: Optional[float], 
+                    support_resistance: dict, bollinger: dict) -> dict:
+    """Calculate Take Profit and Stop Loss levels"""
+    
+    # Use ATR for dynamic levels, fallback to percentage-based
+    if atr and atr > 0:
+        sl_distance = atr * 1.5
+        tp1_distance = atr * 1.5
+        tp2_distance = atr * 2.5
+        tp3_distance = atr * 4.0
+    else:
+        # Fallback: percentage-based (0.3%, 0.5%, 0.8%, 1.2%)
+        sl_distance = current_price * 0.003
+        tp1_distance = current_price * 0.005
+        tp2_distance = current_price * 0.008
+        tp3_distance = current_price * 0.012
+    
+    # BUY position levels
+    buy_entry = current_price
+    buy_sl = current_price - sl_distance
+    buy_tp1 = current_price + tp1_distance
+    buy_tp2 = current_price + tp2_distance
+    buy_tp3 = current_price + tp3_distance
+    
+    # Use support for stop loss if available and closer
+    if support_resistance.get("support_1"):
+        support_sl = support_resistance["support_1"] - (current_price * 0.0005)
+        if support_sl < current_price and support_sl > buy_sl:
+            buy_sl = support_sl
+    
+    # Use resistance for take profit if available
+    if support_resistance.get("resistance_1"):
+        if support_resistance["resistance_1"] > current_price:
+            buy_tp1 = min(buy_tp1, support_resistance["resistance_1"])
+    
+    # SELL position levels
+    sell_entry = current_price
+    sell_sl = current_price + sl_distance
+    sell_tp1 = current_price - tp1_distance
+    sell_tp2 = current_price - tp2_distance
+    sell_tp3 = current_price - tp3_distance
+    
+    # Use resistance for stop loss if available
+    if support_resistance.get("resistance_1"):
+        resistance_sl = support_resistance["resistance_1"] + (current_price * 0.0005)
+        if resistance_sl > current_price and resistance_sl < sell_sl:
+            sell_sl = resistance_sl
+    
+    # Use support for take profit if available
+    if support_resistance.get("support_1"):
+        if support_resistance["support_1"] < current_price:
+            sell_tp1 = max(sell_tp1, support_resistance["support_1"])
+    
+    # Calculate risk/reward ratios
+    buy_risk = buy_entry - buy_sl
+    sell_risk = sell_sl - sell_entry
+    
+    return {
+        "buy_entry": round(buy_entry, 5),
+        "buy_stop_loss": round(buy_sl, 5),
+        "buy_take_profit_1": round(buy_tp1, 5),
+        "buy_take_profit_2": round(buy_tp2, 5),
+        "buy_take_profit_3": round(buy_tp3, 5),
+        "buy_risk_reward_1": round((buy_tp1 - buy_entry) / buy_risk, 2) if buy_risk > 0 else 0,
+        "buy_risk_reward_2": round((buy_tp2 - buy_entry) / buy_risk, 2) if buy_risk > 0 else 0,
+        "buy_risk_reward_3": round((buy_tp3 - buy_entry) / buy_risk, 2) if buy_risk > 0 else 0,
+        "sell_entry": round(sell_entry, 5),
+        "sell_stop_loss": round(sell_sl, 5),
+        "sell_take_profit_1": round(sell_tp1, 5),
+        "sell_take_profit_2": round(sell_tp2, 5),
+        "sell_take_profit_3": round(sell_tp3, 5),
+        "sell_risk_reward_1": round((sell_entry - sell_tp1) / sell_risk, 2) if sell_risk > 0 else 0,
+        "sell_risk_reward_2": round((sell_entry - sell_tp2) / sell_risk, 2) if sell_risk > 0 else 0,
+        "sell_risk_reward_3": round((sell_entry - sell_tp3) / sell_risk, 2) if sell_risk > 0 else 0,
+    }
+
 def generate_signal(indicators: dict) -> dict:
     signals = []
     signal_strength = 0
