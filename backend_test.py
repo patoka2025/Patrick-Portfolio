@@ -1,0 +1,256 @@
+import requests
+import sys
+import json
+from datetime import datetime
+
+class ForexAPITester:
+    def __init__(self, base_url="https://trade-compass-77.preview.emergentagent.com/api"):
+        self.base_url = base_url
+        self.tests_run = 0
+        self.tests_passed = 0
+        self.test_results = []
+
+    def log_test(self, name, success, details=""):
+        """Log test result"""
+        self.tests_run += 1
+        if success:
+            self.tests_passed += 1
+            print(f"✅ {name} - PASSED")
+        else:
+            print(f"❌ {name} - FAILED: {details}")
+        
+        self.test_results.append({
+            "test": name,
+            "success": success,
+            "details": details,
+            "timestamp": datetime.now().isoformat()
+        })
+
+    def test_api_root(self):
+        """Test API root endpoint"""
+        try:
+            response = requests.get(f"{self.base_url}/", timeout=10)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                details += f", Response: {data}"
+            self.log_test("API Root", success, details)
+            return success
+        except Exception as e:
+            self.log_test("API Root", False, str(e))
+            return False
+
+    def test_forex_pairs(self):
+        """Test forex pairs endpoint"""
+        try:
+            response = requests.get(f"{self.base_url}/forex/pairs", timeout=10)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                expected_pairs = ["EUR/USD", "GBP/USD", "USD/JPY"]
+                found_pairs = [pair["symbol"] for pair in data]
+                success = all(pair in found_pairs for pair in expected_pairs)
+                details += f", Found pairs: {found_pairs}"
+            self.log_test("Forex Pairs", success, details)
+            return success
+        except Exception as e:
+            self.log_test("Forex Pairs", False, str(e))
+            return False
+
+    def test_forex_rate(self, from_currency="EUR", to_currency="USD"):
+        """Test forex rate endpoint"""
+        try:
+            response = requests.get(f"{self.base_url}/forex/rate/{from_currency}/{to_currency}", timeout=15)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                required_fields = ["symbol", "from_currency", "to_currency", "exchange_rate", "bid_price", "ask_price"]
+                missing_fields = [field for field in required_fields if field not in data]
+                success = len(missing_fields) == 0
+                details += f", Symbol: {data.get('symbol')}, Rate: {data.get('exchange_rate')}"
+                if missing_fields:
+                    details += f", Missing fields: {missing_fields}"
+            self.log_test(f"Forex Rate {from_currency}/{to_currency}", success, details)
+            return success, response.json() if success else {}
+        except Exception as e:
+            self.log_test(f"Forex Rate {from_currency}/{to_currency}", False, str(e))
+            return False, {}
+
+    def test_historical_data(self, from_currency="EUR", to_currency="USD"):
+        """Test historical data endpoint"""
+        try:
+            response = requests.get(f"{self.base_url}/forex/historical/{from_currency}/{to_currency}", timeout=15)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                success = "data" in data and len(data["data"]) > 0
+                details += f", Data points: {len(data.get('data', []))}"
+                if success and len(data["data"]) > 0:
+                    sample = data["data"][0]
+                    required_fields = ["date", "open", "high", "low", "close"]
+                    missing_fields = [field for field in required_fields if field not in sample]
+                    success = len(missing_fields) == 0
+                    if missing_fields:
+                        details += f", Missing fields in data: {missing_fields}"
+            self.log_test(f"Historical Data {from_currency}/{to_currency}", success, details)
+            return success
+        except Exception as e:
+            self.log_test(f"Historical Data {from_currency}/{to_currency}", False, str(e))
+            return False
+
+    def test_technical_indicators(self, from_currency="EUR", to_currency="USD"):
+        """Test technical indicators endpoint"""
+        try:
+            response = requests.get(f"{self.base_url}/forex/indicators/{from_currency}/{to_currency}", timeout=20)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                required_fields = ["symbol", "rsi", "macd", "sma_20", "sma_50", "signal"]
+                present_fields = [field for field in required_fields if field in data and data[field] is not None]
+                details += f", Present indicators: {present_fields}, Signal: {data.get('signal')}"
+                success = len(present_fields) >= 3  # At least 3 indicators should be present
+            self.log_test(f"Technical Indicators {from_currency}/{to_currency}", success, details)
+            return success, response.json() if success else {}
+        except Exception as e:
+            self.log_test(f"Technical Indicators {from_currency}/{to_currency}", False, str(e))
+            return False, {}
+
+    def test_create_alert(self, symbol="EUR/USD", condition="above", target_price=1.1000):
+        """Test creating a price alert"""
+        try:
+            payload = {
+                "symbol": symbol,
+                "condition": condition,
+                "target_price": target_price
+            }
+            response = requests.post(f"{self.base_url}/alerts", json=payload, timeout=10)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            alert_id = None
+            if success:
+                data = response.json()
+                alert_id = data.get("id")
+                details += f", Alert ID: {alert_id}"
+            self.log_test("Create Alert", success, details)
+            return success, alert_id
+        except Exception as e:
+            self.log_test("Create Alert", False, str(e))
+            return False, None
+
+    def test_get_alerts(self):
+        """Test getting all alerts"""
+        try:
+            response = requests.get(f"{self.base_url}/alerts", timeout=10)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                details += f", Alert count: {len(data)}"
+            self.log_test("Get Alerts", success, details)
+            return success, response.json() if success else []
+        except Exception as e:
+            self.log_test("Get Alerts", False, str(e))
+            return False, []
+
+    def test_toggle_alert(self, alert_id):
+        """Test toggling alert status"""
+        if not alert_id:
+            self.log_test("Toggle Alert", False, "No alert ID provided")
+            return False
+        
+        try:
+            response = requests.put(f"{self.base_url}/alerts/{alert_id}/toggle", timeout=10)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                details += f", New status: {data.get('is_active')}"
+            self.log_test("Toggle Alert", success, details)
+            return success
+        except Exception as e:
+            self.log_test("Toggle Alert", False, str(e))
+            return False
+
+    def test_delete_alert(self, alert_id):
+        """Test deleting an alert"""
+        if not alert_id:
+            self.log_test("Delete Alert", False, "No alert ID provided")
+            return False
+        
+        try:
+            response = requests.delete(f"{self.base_url}/alerts/{alert_id}", timeout=10)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            self.log_test("Delete Alert", success, details)
+            return success
+        except Exception as e:
+            self.log_test("Delete Alert", False, str(e))
+            return False
+
+    def test_check_alerts(self):
+        """Test checking alerts against current prices"""
+        try:
+            response = requests.post(f"{self.base_url}/alerts/check", timeout=15)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                triggered_count = len(data.get("triggered_alerts", []))
+                details += f", Triggered alerts: {triggered_count}"
+            self.log_test("Check Alerts", success, details)
+            return success
+        except Exception as e:
+            self.log_test("Check Alerts", False, str(e))
+            return False
+
+    def run_comprehensive_test(self):
+        """Run all tests in sequence"""
+        print("🚀 Starting Forex Trading API Tests...")
+        print(f"Testing against: {self.base_url}")
+        print("=" * 60)
+
+        # Basic API tests
+        self.test_api_root()
+        self.test_forex_pairs()
+
+        # Test all major currency pairs
+        pairs = [("EUR", "USD"), ("GBP", "USD"), ("USD", "JPY")]
+        for from_curr, to_curr in pairs:
+            self.test_forex_rate(from_curr, to_curr)
+            self.test_historical_data(from_curr, to_curr)
+            self.test_technical_indicators(from_curr, to_curr)
+
+        # Test alerts functionality
+        success, alert_id = self.test_create_alert()
+        self.test_get_alerts()
+        
+        if alert_id:
+            self.test_toggle_alert(alert_id)
+            self.test_delete_alert(alert_id)
+        
+        self.test_check_alerts()
+
+        # Print summary
+        print("=" * 60)
+        print(f"📊 Test Summary: {self.tests_passed}/{self.tests_run} tests passed")
+        success_rate = (self.tests_passed / self.tests_run * 100) if self.tests_run > 0 else 0
+        print(f"📈 Success Rate: {success_rate:.1f}%")
+        
+        if self.tests_passed == self.tests_run:
+            print("🎉 All tests passed!")
+            return 0
+        else:
+            print("⚠️  Some tests failed. Check the details above.")
+            return 1
+
+def main():
+    tester = ForexAPITester()
+    return tester.run_comprehensive_test()
+
+if __name__ == "__main__":
+    sys.exit(main())
