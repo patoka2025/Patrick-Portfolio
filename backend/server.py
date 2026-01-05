@@ -97,12 +97,12 @@ def calculate_rsi(prices: List[float], period: int = 14) -> Optional[float]:
     if len(prices) < period + 1:
         return None
     
-    deltas = np.diff(prices)
-    gains = np.where(deltas > 0, deltas, 0)
-    losses = np.where(deltas < 0, -deltas, 0)
+    deltas = [prices[i] - prices[i-1] for i in range(1, len(prices))]
+    gains = [d if d > 0 else 0 for d in deltas]
+    losses = [-d if d < 0 else 0 for d in deltas]
     
-    avg_gain = np.mean(gains[-period:])
-    avg_loss = np.mean(losses[-period:])
+    avg_gain = sum(gains[-period:]) / period
+    avg_loss = sum(losses[-period:]) / period
     
     if avg_loss == 0:
         return 100.0
@@ -114,7 +114,7 @@ def calculate_rsi(prices: List[float], period: int = 14) -> Optional[float]:
 def calculate_sma(prices: List[float], period: int) -> Optional[float]:
     if len(prices) < period:
         return None
-    return round(np.mean(prices[-period:]), 5)
+    return round(sum(prices[-period:]) / period, 5)
 
 def calculate_ema(prices: List[float], period: int) -> Optional[float]:
     if len(prices) < period:
@@ -157,12 +157,21 @@ def calculate_macd(prices: List[float]) -> dict:
         "histogram": round(histogram, 5)
     }
 
+def calculate_std(prices: List[float]) -> float:
+    """Calculate standard deviation"""
+    n = len(prices)
+    if n == 0:
+        return 0
+    mean = sum(prices) / n
+    variance = sum((x - mean) ** 2 for x in prices) / n
+    return variance ** 0.5
+
 def calculate_bollinger_bands(prices: List[float], period: int = 20, std_dev: int = 2) -> dict:
     if len(prices) < period:
         return {"upper": None, "middle": None, "lower": None}
     
-    sma = np.mean(prices[-period:])
-    std = np.std(prices[-period:])
+    sma = sum(prices[-period:]) / period
+    std = calculate_std(prices[-period:])
     
     return {
         "upper": round(sma + (std_dev * std), 5),
