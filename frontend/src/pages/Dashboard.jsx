@@ -41,6 +41,21 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdate, setLastUpdate] = useState(null);
+  const [soundEnabled, setSoundEnabled] = useState(false);
+
+  // Initialize trading sounds
+  const { 
+    playBuySound, 
+    playSellSound, 
+    playSignalSound, 
+    playAlertSound,
+    setEnabled 
+  } = useTradingSound();
+
+  // Sync sound enabled state
+  useEffect(() => {
+    setEnabled(soundEnabled);
+  }, [soundEnabled, setEnabled]);
 
   const fetchRates = useCallback(async () => {
     try {
