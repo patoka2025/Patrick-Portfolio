@@ -788,6 +788,287 @@ async def create_alert(alert_data: AlertCreate):
     
     return alert
 
+# ============ Fundamental Analysis Endpoints ============
+
+# Economic indicators data (curated/updated periodically)
+ECONOMIC_INDICATORS = {
+    "USD": {
+        "interest_rate": {"value": 5.50, "previous": 5.50, "name": "Federal Funds Rate", "impact": "high"},
+        "gdp_growth": {"value": 2.8, "previous": 2.1, "name": "GDP Growth Rate", "impact": "high"},
+        "inflation": {"value": 3.4, "previous": 3.5, "name": "CPI Inflation", "impact": "high"},
+        "unemployment": {"value": 3.7, "previous": 3.8, "name": "Unemployment Rate", "impact": "high"},
+        "trade_balance": {"value": -64.2, "previous": -61.5, "name": "Trade Balance (B)", "impact": "medium"},
+        "consumer_confidence": {"value": 102.0, "previous": 99.1, "name": "Consumer Confidence", "impact": "medium"},
+        "pmi_manufacturing": {"value": 49.2, "previous": 47.8, "name": "Manufacturing PMI", "impact": "medium"},
+        "pmi_services": {"value": 52.3, "previous": 51.4, "name": "Services PMI", "impact": "medium"},
+    },
+    "EUR": {
+        "interest_rate": {"value": 4.50, "previous": 4.50, "name": "ECB Main Rate", "impact": "high"},
+        "gdp_growth": {"value": 0.1, "previous": -0.1, "name": "GDP Growth Rate", "impact": "high"},
+        "inflation": {"value": 2.9, "previous": 2.8, "name": "CPI Inflation", "impact": "high"},
+        "unemployment": {"value": 6.4, "previous": 6.5, "name": "Unemployment Rate", "impact": "high"},
+        "trade_balance": {"value": 28.1, "previous": 21.4, "name": "Trade Balance (B)", "impact": "medium"},
+        "consumer_confidence": {"value": -15.1, "previous": -16.1, "name": "Consumer Confidence", "impact": "medium"},
+        "pmi_manufacturing": {"value": 45.8, "previous": 44.8, "name": "Manufacturing PMI", "impact": "medium"},
+        "pmi_services": {"value": 48.4, "previous": 48.8, "name": "Services PMI", "impact": "medium"},
+    },
+    "GBP": {
+        "interest_rate": {"value": 5.25, "previous": 5.25, "name": "BoE Bank Rate", "impact": "high"},
+        "gdp_growth": {"value": 0.1, "previous": -0.3, "name": "GDP Growth Rate", "impact": "high"},
+        "inflation": {"value": 4.0, "previous": 4.6, "name": "CPI Inflation", "impact": "high"},
+        "unemployment": {"value": 4.2, "previous": 4.3, "name": "Unemployment Rate", "impact": "high"},
+        "trade_balance": {"value": -4.8, "previous": -3.1, "name": "Trade Balance (B)", "impact": "medium"},
+        "consumer_confidence": {"value": -19.0, "previous": -21.0, "name": "Consumer Confidence", "impact": "medium"},
+        "pmi_manufacturing": {"value": 47.0, "previous": 46.2, "name": "Manufacturing PMI", "impact": "medium"},
+        "pmi_services": {"value": 53.4, "previous": 53.8, "name": "Services PMI", "impact": "medium"},
+    },
+    "JPY": {
+        "interest_rate": {"value": 0.10, "previous": -0.10, "name": "BoJ Policy Rate", "impact": "high"},
+        "gdp_growth": {"value": 1.2, "previous": -2.9, "name": "GDP Growth Rate", "impact": "high"},
+        "inflation": {"value": 2.8, "previous": 2.5, "name": "CPI Inflation", "impact": "high"},
+        "unemployment": {"value": 2.4, "previous": 2.5, "name": "Unemployment Rate", "impact": "high"},
+        "trade_balance": {"value": -0.66, "previous": -0.93, "name": "Trade Balance (T)", "impact": "medium"},
+        "consumer_confidence": {"value": 38.1, "previous": 37.2, "name": "Consumer Confidence", "impact": "medium"},
+        "pmi_manufacturing": {"value": 48.0, "previous": 47.9, "name": "Manufacturing PMI", "impact": "medium"},
+        "pmi_services": {"value": 51.5, "previous": 51.5, "name": "Services PMI", "impact": "medium"},
+    },
+}
+
+# Economic calendar events
+def get_economic_calendar():
+    """Generate upcoming economic events"""
+    from datetime import timedelta
+    
+    base_events = [
+        {"title": "FOMC Meeting Minutes", "country": "US", "currency": "USD", "impact": "high", "time": "19:00"},
+        {"title": "Non-Farm Payrolls", "country": "US", "currency": "USD", "impact": "high", "time": "13:30"},
+        {"title": "CPI m/m", "country": "US", "currency": "USD", "impact": "high", "time": "13:30"},
+        {"title": "Retail Sales m/m", "country": "US", "currency": "USD", "impact": "medium", "time": "13:30"},
+        {"title": "ECB Interest Rate Decision", "country": "EU", "currency": "EUR", "impact": "high", "time": "13:15"},
+        {"title": "German ZEW Economic Sentiment", "country": "DE", "currency": "EUR", "impact": "medium", "time": "10:00"},
+        {"title": "EU CPI y/y", "country": "EU", "currency": "EUR", "impact": "high", "time": "10:00"},
+        {"title": "BoE Interest Rate Decision", "country": "UK", "currency": "GBP", "impact": "high", "time": "12:00"},
+        {"title": "UK CPI y/y", "country": "UK", "currency": "GBP", "impact": "high", "time": "07:00"},
+        {"title": "UK GDP m/m", "country": "UK", "currency": "GBP", "impact": "high", "time": "07:00"},
+        {"title": "BoJ Policy Rate", "country": "JP", "currency": "JPY", "impact": "high", "time": "03:00"},
+        {"title": "Japan CPI y/y", "country": "JP", "currency": "JPY", "impact": "medium", "time": "00:30"},
+        {"title": "Japan Trade Balance", "country": "JP", "currency": "JPY", "impact": "medium", "time": "00:50"},
+    ]
+    
+    events = []
+    now = datetime.now(timezone.utc)
+    
+    for i, event in enumerate(base_events):
+        # Spread events over next 14 days
+        event_date = now + timedelta(days=(i % 14) + 1)
+        events.append({
+            "id": str(uuid.uuid4()),
+            "title": event["title"],
+            "country": event["country"],
+            "currency": event["currency"],
+            "date": event_date.strftime("%Y-%m-%d"),
+            "time": event["time"],
+            "impact": event["impact"],
+            "forecast": None,
+            "previous": None,
+            "actual": None
+        })
+    
+    return sorted(events, key=lambda x: (x["date"], x["time"]))
+
+def calculate_currency_strength(currency: str) -> dict:
+    """Calculate currency strength based on fundamentals"""
+    indicators = ECONOMIC_INDICATORS.get(currency, {})
+    if not indicators:
+        return {"strength": 50, "trend": "neutral", "factors": []}
+    
+    strength = 50  # Base strength
+    factors = []
+    
+    # Interest rate differential (higher = stronger)
+    ir = indicators.get("interest_rate", {})
+    if ir:
+        if ir["value"] > 3:
+            strength += 10
+            factors.append({"name": "Interest Rate", "impact": "positive", "detail": f"High rate at {ir['value']}%"})
+        elif ir["value"] < 1:
+            strength -= 10
+            factors.append({"name": "Interest Rate", "impact": "negative", "detail": f"Low rate at {ir['value']}%"})
+        else:
+            factors.append({"name": "Interest Rate", "impact": "neutral", "detail": f"Moderate at {ir['value']}%"})
+    
+    # GDP growth
+    gdp = indicators.get("gdp_growth", {})
+    if gdp:
+        if gdp["value"] > 2:
+            strength += 8
+            factors.append({"name": "GDP Growth", "impact": "positive", "detail": f"Strong growth at {gdp['value']}%"})
+        elif gdp["value"] < 0:
+            strength -= 8
+            factors.append({"name": "GDP Growth", "impact": "negative", "detail": f"Contraction at {gdp['value']}%"})
+        elif gdp["value"] > gdp.get("previous", 0):
+            strength += 3
+            factors.append({"name": "GDP Growth", "impact": "positive", "detail": f"Improving to {gdp['value']}%"})
+    
+    # Inflation (moderate is good, too high or too low is bad)
+    inf = indicators.get("inflation", {})
+    if inf:
+        if 1.5 <= inf["value"] <= 3:
+            strength += 5
+            factors.append({"name": "Inflation", "impact": "positive", "detail": f"Stable at {inf['value']}%"})
+        elif inf["value"] > 5:
+            strength -= 8
+            factors.append({"name": "Inflation", "impact": "negative", "detail": f"High inflation at {inf['value']}%"})
+        elif inf["value"] < inf.get("previous", inf["value"]):
+            strength += 3
+            factors.append({"name": "Inflation", "impact": "positive", "detail": f"Cooling to {inf['value']}%"})
+    
+    # Unemployment (lower = better)
+    unemp = indicators.get("unemployment", {})
+    if unemp:
+        if unemp["value"] < 4:
+            strength += 6
+            factors.append({"name": "Employment", "impact": "positive", "detail": f"Strong at {unemp['value']}%"})
+        elif unemp["value"] > 7:
+            strength -= 6
+            factors.append({"name": "Employment", "impact": "negative", "detail": f"Weak at {unemp['value']}%"})
+    
+    # PMI indicators
+    pmi_mfg = indicators.get("pmi_manufacturing", {})
+    pmi_svc = indicators.get("pmi_services", {})
+    if pmi_mfg and pmi_svc:
+        avg_pmi = (pmi_mfg["value"] + pmi_svc["value"]) / 2
+        if avg_pmi > 52:
+            strength += 5
+            factors.append({"name": "PMI", "impact": "positive", "detail": f"Expansion at {avg_pmi:.1f}"})
+        elif avg_pmi < 48:
+            strength -= 5
+            factors.append({"name": "PMI", "impact": "negative", "detail": f"Contraction at {avg_pmi:.1f}"})
+    
+    # Trade balance
+    tb = indicators.get("trade_balance", {})
+    if tb:
+        if tb["value"] > 0:
+            strength += 3
+            factors.append({"name": "Trade Balance", "impact": "positive", "detail": f"Surplus"})
+        elif tb["value"] < -50:
+            strength -= 3
+            factors.append({"name": "Trade Balance", "impact": "negative", "detail": f"Large deficit"})
+    
+    # Normalize strength to 0-100
+    strength = max(0, min(100, strength))
+    
+    trend = "bullish" if strength > 60 else "bearish" if strength < 40 else "neutral"
+    
+    return {
+        "strength": strength,
+        "trend": trend,
+        "factors": factors
+    }
+
+@api_router.get("/fundamental/indicators/{currency}")
+async def get_economic_indicators(currency: str):
+    """Get economic indicators for a currency"""
+    currency = currency.upper()
+    indicators = ECONOMIC_INDICATORS.get(currency, {})
+    
+    if not indicators:
+        raise HTTPException(status_code=404, detail=f"No data for currency: {currency}")
+    
+    result = []
+    for key, data in indicators.items():
+        change = data["value"] - data["previous"]
+        change_pct = (change / data["previous"] * 100) if data["previous"] != 0 else 0
+        
+        # Determine trend based on indicator type
+        if key in ["unemployment", "inflation"]:
+            trend = "bullish" if change < 0 else "bearish" if change > 0 else "neutral"
+        else:
+            trend = "bullish" if change > 0 else "bearish" if change < 0 else "neutral"
+        
+        result.append({
+            "key": key,
+            "name": data["name"],
+            "country": currency,
+            "currency": currency,
+            "value": data["value"],
+            "previous": data["previous"],
+            "change": round(change, 2),
+            "change_pct": round(change_pct, 2),
+            "impact": data["impact"],
+            "trend": trend,
+            "updated": datetime.now(timezone.utc).isoformat()
+        })
+    
+    return result
+
+@api_router.get("/fundamental/calendar")
+async def get_calendar():
+    """Get economic calendar events"""
+    return get_economic_calendar()
+
+@api_router.get("/fundamental/strength/{currency}")
+async def get_currency_strength(currency: str):
+    """Get currency strength analysis"""
+    currency = currency.upper()
+    strength_data = calculate_currency_strength(currency)
+    
+    return {
+        "currency": currency,
+        **strength_data,
+        "timestamp": datetime.now(timezone.utc).isoformat()
+    }
+
+@api_router.get("/fundamental/analysis/{from_currency}/{to_currency}")
+async def get_fundamental_analysis(from_currency: str, to_currency: str):
+    """Get fundamental analysis for a forex pair"""
+    from_currency = from_currency.upper()
+    to_currency = to_currency.upper()
+    
+    base_strength = calculate_currency_strength(from_currency)
+    quote_strength = calculate_currency_strength(to_currency)
+    
+    # Calculate fundamental bias
+    strength_diff = base_strength["strength"] - quote_strength["strength"]
+    
+    if strength_diff > 15:
+        bias = "STRONG_BUY"
+        confidence = min(95, 70 + abs(strength_diff))
+    elif strength_diff > 5:
+        bias = "BUY"
+        confidence = min(80, 55 + abs(strength_diff))
+    elif strength_diff < -15:
+        bias = "STRONG_SELL"
+        confidence = min(95, 70 + abs(strength_diff))
+    elif strength_diff < -5:
+        bias = "SELL"
+        confidence = min(80, 55 + abs(strength_diff))
+    else:
+        bias = "NEUTRAL"
+        confidence = 50
+    
+    # Combine factors
+    all_factors = []
+    for f in base_strength["factors"]:
+        all_factors.append({**f, "currency": from_currency})
+    for f in quote_strength["factors"]:
+        all_factors.append({**f, "currency": to_currency})
+    
+    return {
+        "symbol": f"{from_currency}/{to_currency}",
+        "base_currency": from_currency,
+        "quote_currency": to_currency,
+        "base_strength": base_strength["strength"],
+        "base_trend": base_strength["trend"],
+        "quote_strength": quote_strength["strength"],
+        "quote_trend": quote_strength["trend"],
+        "fundamental_bias": bias,
+        "confidence": confidence,
+        "strength_differential": round(strength_diff, 1),
+        "factors": all_factors,
+        "timestamp": datetime.now(timezone.utc).isoformat()
+    }
+
 @api_router.get("/alerts", response_model=List[PriceAlert])
 async def get_alerts():
     """Get all price alerts"""
