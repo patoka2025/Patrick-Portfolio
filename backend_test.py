@@ -455,6 +455,22 @@ class ForexAPITester:
         # Test SELL position calculation
         self.test_calculate_position_sell("EUR", "USD")
 
+        # Test Fundamental Analysis functionality
+        print("\n🌍 Testing Fundamental Analysis Features...")
+        currencies = ["USD", "EUR", "GBP", "JPY"]
+        
+        # Test economic indicators for each currency
+        for currency in currencies:
+            self.test_economic_indicators(currency)
+            self.test_currency_strength(currency)
+        
+        # Test economic calendar
+        self.test_economic_calendar()
+        
+        # Test fundamental analysis for currency pairs
+        for from_curr, to_curr in pairs:
+            self.test_fundamental_analysis(from_curr, to_curr)
+
         # Print summary
         print("=" * 60)
         print(f"📊 Test Summary: {self.tests_passed}/{self.tests_run} tests passed")
