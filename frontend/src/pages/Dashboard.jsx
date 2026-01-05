@@ -183,6 +183,15 @@ export default function Dashboard() {
               <span className="w-2 h-2 rounded-full bg-[#00FF94] live-indicator" />
               <span className="text-xs font-mono uppercase tracking-wider">Live</span>
             </div>
+            <SoundControl
+              soundEnabled={soundEnabled}
+              setSoundEnabled={setSoundEnabled}
+              currentSignal={indicators.signal}
+              playSignalSound={playSignalSound}
+              playBuySound={playBuySound}
+              playSellSound={playSellSound}
+              playAlertSound={playAlertSound}
+            />
             <Button
               variant="outline"
               size="sm"
