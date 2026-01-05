@@ -469,7 +469,7 @@ async def get_forex_rate(from_currency: str, to_currency: str):
         async with httpx.AsyncClient() as client:
             response = await client.get(
                 f"{TWELVE_DATA_API}/price",
-                params={"symbol": symbol, "apikey": "demo"},
+                params={"symbol": symbol, "apikey": TWELVE_DATA_KEY},
                 timeout=10.0
             )
             data = response.json()
@@ -479,7 +479,7 @@ async def get_forex_rate(from_currency: str, to_currency: str):
                 # Get quote details for bid/ask
                 quote_response = await client.get(
                     f"{TWELVE_DATA_API}/quote",
-                    params={"symbol": symbol, "apikey": "demo"},
+                    params={"symbol": symbol, "apikey": TWELVE_DATA_KEY},
                     timeout=10.0
                 )
                 quote_data = quote_response.json()
