@@ -202,32 +202,44 @@ export const FundamentalAnalysis = ({ selectedPair }) => {
             </div>
 
             {/* Key Factors */}
-            <div>
+            <div data-testid="key-factors-section">
               <h4 className="text-xs font-mono uppercase tracking-wider text-muted-foreground mb-2">
                 Key Factors
               </h4>
               <div className="space-y-2">
-                {analysis?.factors?.slice(0, 6).map((factor, index) => (
-                  <div 
-                    key={index}
-                    className="flex items-center justify-between p-2 bg-secondary/20 rounded-sm"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Badge 
-                        variant="outline" 
-                        className="text-[10px] px-1.5 py-0 rounded-none font-mono"
-                      >
-                        {factor.currency}
-                      </Badge>
-                      <span className="text-sm">{factor.name}</span>
+                {analysis?.factors && analysis.factors.length > 0 ? (
+                  analysis.factors.slice(0, 6).map((factor, index) => (
+                    <div 
+                      key={index}
+                      className="flex items-center justify-between p-2 bg-secondary/20 rounded-sm"
+                      data-testid={`factor-item-${index}`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <Badge 
+                          variant="outline" 
+                          className="text-[10px] px-1.5 py-0 rounded-none font-mono"
+                        >
+                          {factor.currency}
+                        </Badge>
+                        <span className="text-sm">{factor.name}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-muted-foreground">{factor.detail}</span>
+                        {factor.impact === "positive" ? (
+                          <ArrowUpRight className="w-3 h-3 text-[#00FF94]" />
+                        ) : factor.impact === "negative" ? (
+                          <ArrowDownRight className="w-3 h-3 text-[#FF0055]" />
+                        ) : (
+                          <Minus className="w-3 h-3 text-muted-foreground" />
+                        )}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-muted-foreground">{factor.detail}</span>
-                      {factor.impact === "positive" ? (
-                        <ArrowUpRight className="w-3 h-3 text-[#00FF94]" />
-                      ) : factor.impact === "negative" ? (
-                        <ArrowDownRight className="w-3 h-3 text-[#FF0055]" />
-                      ) : (
+                  ))
+                ) : (
+                  <div className="text-sm text-muted-foreground text-center py-2">
+                    Loading factors...
+                  </div>
+                )}
                         <Minus className="w-3 h-3 text-muted-foreground" />
                       )}
                     </div>
