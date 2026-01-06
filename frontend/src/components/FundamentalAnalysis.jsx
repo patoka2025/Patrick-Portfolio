@@ -240,11 +240,6 @@ export const FundamentalAnalysis = ({ selectedPair }) => {
                     Loading factors...
                   </div>
                 )}
-                        <Minus className="w-3 h-3 text-muted-foreground" />
-                      )}
-                    </div>
-                  </div>
-                ))}
               </div>
             </div>
           </TabsContent>
