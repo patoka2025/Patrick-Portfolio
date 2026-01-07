@@ -318,6 +318,7 @@ export default function Dashboard() {
                   loading={loading}
                   symbol={selectedPair.symbol}
                   currentPrice={currentRate?.exchange_rate}
+                  selectedPair={selectedPair}
                 />
               </CardContent>
             </Card>
