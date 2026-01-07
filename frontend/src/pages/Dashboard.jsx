@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import PriceChart from "@/components/PriceChart";
+import TimeChart from "@/components/TimeChart";
 import IndicatorPanel from "@/components/IndicatorPanel";
 import AlertsPanel from "@/components/AlertsPanel";
 import SignalCard from "@/components/SignalCard";
