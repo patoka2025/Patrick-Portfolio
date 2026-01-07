@@ -1,4 +1,5 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
+import axios from "axios";
 import {
   ComposedChart,
   Line,
@@ -21,8 +22,11 @@ import {
   TrendingUp, 
   Clock,
   Maximize2,
-  CandlestickChart
+  CandlestickChart,
+  RefreshCw
 } from "lucide-react";
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const TIMEFRAMES = [
   { id: "5m", label: "5M", interval: "5min", outputsize: 100 },
