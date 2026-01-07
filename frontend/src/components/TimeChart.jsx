@@ -70,13 +70,25 @@ export const TimeChart = ({ data: initialData, indicators, loading: initialLoadi
       const processed = rawData.map((item, index) => {
         const prevClose = index > 0 ? rawData[index - 1].close : item.open;
         const isGreen = item.close >= item.open;
+        const dateStr = item.date || "";
+        const timeStr = item.time || "00:00";
+        
+        // Format display date based on timeframe
+        let displayDate;
+        if (tf.interval.includes("min") || tf.interval === "1h" || tf.interval === "4h") {
+          // For intraday, show MM-DD HH:MM
+          const datePart = dateStr.slice(5) || dateStr; // MM-DD
+          const timePart = timeStr.slice(0, 5) || "00:00"; // HH:MM
+          displayDate = `${datePart} ${timePart}`;
+        } else {
+          // For daily/weekly, show just the date
+          displayDate = dateStr.slice(5) || dateStr; // MM-DD
+        }
         
         return {
-          date: item.date,
-          time: item.time || "00:00",
-          displayDate: tf.interval.includes("min") || tf.interval === "1h" || tf.interval === "4h"
-            ? `${item.date?.slice(5)} ${item.time?.slice(0, 5)}`
-            : item.date,
+          date: dateStr,
+          time: timeStr,
+          displayDate: displayDate,
           close: item.close,
           high: item.high,
           low: item.low,
