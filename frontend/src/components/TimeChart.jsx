@@ -25,10 +25,13 @@ import {
 } from "lucide-react";
 
 const TIMEFRAMES = [
-  { id: "1H", label: "1H", days: 1 },
-  { id: "4H", label: "4H", days: 3 },
-  { id: "1D", label: "1D", days: 30 },
-  { id: "1W", label: "1W", days: 100 },
+  { id: "5m", label: "5M", interval: "5min", outputsize: 100 },
+  { id: "15m", label: "15M", interval: "15min", outputsize: 100 },
+  { id: "30m", label: "30M", interval: "30min", outputsize: 100 },
+  { id: "1H", label: "1H", interval: "1h", outputsize: 100 },
+  { id: "4H", label: "4H", interval: "4h", outputsize: 100 },
+  { id: "1D", label: "1D", interval: "1day", outputsize: 100 },
+  { id: "1W", label: "1W", interval: "1week", outputsize: 52 },
 ];
 
 const CHART_TYPES = [
