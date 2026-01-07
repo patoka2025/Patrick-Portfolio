@@ -308,14 +308,16 @@ export default function Dashboard() {
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-mono uppercase tracking-wider text-muted-foreground flex items-center gap-2">
                   <Activity className="w-4 h-4 text-[#00F0FF]" />
-                  Price Chart
+                  {selectedPair.symbol} Price Chart
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <PriceChart 
+                <TimeChart 
                   data={historicalData} 
                   indicators={indicators}
                   loading={loading}
+                  symbol={selectedPair.symbol}
+                  currentPrice={currentRate?.exchange_rate}
                 />
               </CardContent>
             </Card>
