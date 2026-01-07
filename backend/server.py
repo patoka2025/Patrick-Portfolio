@@ -596,17 +596,72 @@ def get_demo_rate(from_currency: str, to_currency: str) -> dict:
     }
 
 @api_router.get("/forex/historical/{from_currency}/{to_currency}")
-async def get_historical_data(from_currency: str, to_currency: str, outputsize: str = "compact"):
-    """Get historical forex data for charting"""
+async def get_historical_data(from_currency: str, to_currency: str, interval: str = "1day", outputsize: str = "100"):
+    """Get historical forex data for charting with multiple timeframes"""
+    from_currency = from_currency.upper()
+    to_currency = to_currency.upper()
+    symbol = f"{from_currency}/{to_currency}"
+    
+    # Map interval to Twelve Data format
+    interval_map = {
+        "1h": "1h",
+        "4h": "4h",
+        "1day": "1day",
+        "1week": "1week"
+    }
+    td_interval = interval_map.get(interval, "1day")
+    
+    # Try Twelve Data first for real-time/intraday data
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                f"{TWELVE_DATA_API}/time_series",
+                params={
+                    "symbol": symbol,
+                    "interval": td_interval,
+                    "outputsize": outputsize,
+                    "apikey": TWELVE_DATA_KEY
+                },
+                timeout=30.0
+            )
+            data = response.json()
+            
+            if "values" in data:
+                historical = []
+                for item in data["values"]:
+                    historical.append({
+                        "date": item.get("datetime", "").split(" ")[0],
+                        "time": item.get("datetime", "").split(" ")[1] if " " in item.get("datetime", "") else "00:00:00",
+                        "open": float(item.get("open", 0)),
+                        "high": float(item.get("high", 0)),
+                        "low": float(item.get("low", 0)),
+                        "close": float(item.get("close", 0)),
+                    })
+                
+                return {
+                    "symbol": symbol,
+                    "interval": interval,
+                    "data": list(reversed(historical)),
+                    "source": "Twelve Data",
+                    "timestamp": datetime.now(timezone.utc).isoformat()
+                }
+            elif "code" in data and data.get("code") == 429:
+                logger.warning("Twelve Data rate limit hit")
+            else:
+                logger.warning(f"Twelve Data response: {data.get('message', 'Unknown error')}")
+    except Exception as e:
+        logger.warning(f"Twelve Data historical failed: {e}")
+    
+    # Fallback to Alpha Vantage for daily data
     try:
         async with httpx.AsyncClient() as client:
             response = await client.get(
                 ALPHA_VANTAGE_BASE,
                 params={
                     "function": "FX_DAILY",
-                    "from_symbol": from_currency.upper(),
-                    "to_symbol": to_currency.upper(),
-                    "outputsize": outputsize,
+                    "from_symbol": from_currency,
+                    "to_symbol": to_currency,
+                    "outputsize": "compact",
                     "apikey": ALPHA_VANTAGE_KEY
                 },
                 timeout=30.0
@@ -620,6 +675,7 @@ async def get_historical_data(from_currency: str, to_currency: str, outputsize: 
                 for date, values in sorted(time_series.items(), reverse=True)[:100]:
                     historical.append({
                         "date": date,
+                        "time": "00:00:00",
                         "open": float(values["1. open"]),
                         "high": float(values["2. high"]),
                         "low": float(values["3. low"]),
@@ -627,19 +683,17 @@ async def get_historical_data(from_currency: str, to_currency: str, outputsize: 
                     })
                 
                 return {
-                    "symbol": f"{from_currency}/{to_currency}",
+                    "symbol": symbol,
+                    "interval": "1day",
                     "data": list(reversed(historical)),
+                    "source": "Alpha Vantage",
                     "timestamp": datetime.now(timezone.utc).isoformat()
                 }
-            elif "Note" in data:
-                logger.warning(f"Alpha Vantage rate limit: {data['Note']}")
-                return generate_demo_historical(from_currency, to_currency)
-            else:
-                return generate_demo_historical(from_currency, to_currency)
-                
     except Exception as e:
-        logger.error(f"Error fetching historical data: {e}")
-        return generate_demo_historical(from_currency, to_currency)
+        logger.warning(f"Alpha Vantage historical failed: {e}")
+    
+    # Final fallback to demo data
+    return generate_demo_historical(from_currency, to_currency)
 
 def generate_demo_historical(from_currency: str, to_currency: str) -> dict:
     """Generate demo historical data"""
