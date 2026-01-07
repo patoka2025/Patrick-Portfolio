@@ -43,37 +43,98 @@ const CHART_TYPES = [
   { id: "candle", label: "Candle", icon: CandlestickChart },
 ];
 
-export const TimeChart = ({ data, indicators, loading, symbol, currentPrice }) => {
+export const TimeChart = ({ data: initialData, indicators, loading: initialLoading, symbol, currentPrice, selectedPair }) => {
   const [timeframe, setTimeframe] = useState("1D");
   const [chartType, setChartType] = useState("area");
+  const [chartData, setChartData] = useState([]);
+  const [loading, setLoading] = useState(initialLoading);
+  const [dataSource, setDataSource] = useState("");
 
-  const chartData = useMemo(() => {
-    if (!data || data.length === 0) return [];
+  // Fetch data when timeframe changes
+  const fetchTimeframeData = useCallback(async () => {
+    if (!selectedPair) return;
     
     const tf = TIMEFRAMES.find(t => t.id === timeframe);
-    const dataSlice = data.slice(-(tf?.days || 30));
-    
-    return dataSlice.map((item, index) => {
-      const prevClose = index > 0 ? dataSlice[index - 1].close : item.open;
-      const isGreen = item.close >= item.open;
+    if (!tf) return;
+
+    setLoading(true);
+    try {
+      const response = await axios.get(
+        `${API}/forex/historical/${selectedPair.from}/${selectedPair.to}`,
+        { params: { interval: tf.interval, outputsize: tf.outputsize } }
+      );
       
-      return {
-        date: item.date,
-        time: item.time || "00:00",
-        close: item.close,
-        high: item.high,
-        low: item.low,
-        open: item.open,
-        // For candlestick visualization
-        candleBody: Math.abs(item.close - item.open),
-        candleBase: Math.min(item.close, item.open),
-        wickHigh: item.high - Math.max(item.close, item.open),
-        wickLow: Math.min(item.close, item.open) - item.low,
-        isGreen: isGreen,
-        change: ((item.close - prevClose) / prevClose * 100).toFixed(2),
-      };
-    });
-  }, [data, timeframe]);
+      const rawData = response.data.data || [];
+      setDataSource(response.data.source || "");
+      
+      const processed = rawData.map((item, index) => {
+        const prevClose = index > 0 ? rawData[index - 1].close : item.open;
+        const isGreen = item.close >= item.open;
+        
+        return {
+          date: item.date,
+          time: item.time || "00:00",
+          displayDate: tf.interval.includes("min") || tf.interval === "1h" || tf.interval === "4h"
+            ? `${item.date?.slice(5)} ${item.time?.slice(0, 5)}`
+            : item.date,
+          close: item.close,
+          high: item.high,
+          low: item.low,
+          open: item.open,
+          isGreen: isGreen,
+          change: prevClose ? ((item.close - prevClose) / prevClose * 100).toFixed(2) : "0",
+        };
+      });
+      
+      setChartData(processed);
+    } catch (error) {
+      console.error("Error fetching timeframe data:", error);
+      // Fallback to initial data
+      if (initialData && initialData.length > 0) {
+        const processed = initialData.map((item, index) => {
+          const prevClose = index > 0 ? initialData[index - 1].close : item.open;
+          return {
+            date: item.date,
+            time: item.time || "00:00",
+            displayDate: item.date,
+            close: item.close,
+            high: item.high,
+            low: item.low,
+            open: item.open,
+            isGreen: item.close >= item.open,
+            change: prevClose ? ((item.close - prevClose) / prevClose * 100).toFixed(2) : "0",
+          };
+        });
+        setChartData(processed);
+      }
+    }
+    setLoading(false);
+  }, [selectedPair, timeframe, initialData]);
+
+  useEffect(() => {
+    fetchTimeframeData();
+  }, [fetchTimeframeData]);
+
+  // Use initial data on first load
+  useEffect(() => {
+    if (initialData && initialData.length > 0 && chartData.length === 0) {
+      const processed = initialData.map((item, index) => {
+        const prevClose = index > 0 ? initialData[index - 1].close : item.open;
+        return {
+          date: item.date,
+          time: item.time || "00:00",
+          displayDate: item.date,
+          close: item.close,
+          high: item.high,
+          low: item.low,
+          open: item.open,
+          isGreen: item.close >= item.open,
+          change: prevClose ? ((item.close - prevClose) / prevClose * 100).toFixed(2) : "0",
+        };
+      });
+      setChartData(processed);
+    }
+  }, [initialData]);
 
   const { minValue, maxValue, priceChange, priceChangePercent } = useMemo(() => {
     if (chartData.length === 0) return { minValue: 0, maxValue: 1, priceChange: 0, priceChangePercent: 0 };
