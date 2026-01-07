@@ -396,11 +396,10 @@ export const TimeChart = ({ data: initialData, indicators, loading: initialLoadi
                 vertical={false}
               />
               <XAxis 
-                dataKey="date" 
+                dataKey="displayDate" 
                 tick={{ fill: '#888888', fontSize: 10 }}
                 tickLine={{ stroke: '#27272A' }}
                 axisLine={{ stroke: '#27272A' }}
-                tickFormatter={(value) => value.slice(5)}
                 interval="preserveStartEnd"
               />
               <YAxis 
