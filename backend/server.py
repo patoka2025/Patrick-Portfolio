@@ -604,6 +604,9 @@ async def get_historical_data(from_currency: str, to_currency: str, interval: st
     
     # Map interval to Twelve Data format
     interval_map = {
+        "5min": "5min",
+        "15min": "15min",
+        "30min": "30min",
         "1h": "1h",
         "4h": "4h",
         "1day": "1day",
