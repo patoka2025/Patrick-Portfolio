@@ -461,10 +461,17 @@ async def get_forex_pairs():
 
 @api_router.get("/forex/rate/{from_currency}/{to_currency}")
 async def get_forex_rate(from_currency: str, to_currency: str):
-    """Get real-time forex exchange rate from multiple sources"""
+    """Get real-time forex exchange rate from multiple sources with caching"""
     from_currency = from_currency.upper()
     to_currency = to_currency.upper()
     symbol = f"{from_currency}/{to_currency}"
+    
+    # Check cache first
+    cache_key = f"rate_{symbol}"
+    if cache_key in rate_cache:
+        cached_data, cached_time = rate_cache[cache_key]
+        if (datetime.now(timezone.utc) - cached_time).total_seconds() < CACHE_TTL:
+            return cached_data
     
     rate_data = None
     
