@@ -457,6 +457,7 @@ async def get_forex_pairs():
         {"symbol": "EUR/USD", "from": "EUR", "to": "USD", "name": "Euro/US Dollar"},
         {"symbol": "GBP/USD", "from": "GBP", "to": "USD", "name": "British Pound/US Dollar"},
         {"symbol": "USD/JPY", "from": "USD", "to": "JPY", "name": "US Dollar/Japanese Yen"},
+        {"symbol": "XAU/USD", "from": "XAU", "to": "USD", "name": "Gold/US Dollar"},
     ]
     return pairs
 
