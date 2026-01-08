@@ -741,14 +741,24 @@ def generate_demo_historical(from_currency: str, to_currency: str) -> dict:
 @api_router.get("/forex/indicators/{from_currency}/{to_currency}")
 async def get_technical_indicators(from_currency: str, to_currency: str):
     """Calculate technical indicators for a forex pair"""
-    # Get historical data first
-    historical = await get_historical_data(from_currency, to_currency)
+    from_currency = from_currency.upper()
+    to_currency = to_currency.upper()
+    
+    # Get current real-time price first
+    current_rate = await get_forex_rate(from_currency, to_currency)
+    current_price = current_rate.get("exchange_rate", 0)
+    
+    # Get historical data for indicator calculations
+    historical = await get_historical_data(from_currency, to_currency, interval="1day", outputsize="100")
     
     if not historical.get("data"):
         raise HTTPException(status_code=404, detail="No historical data available")
     
     prices = [d["close"] for d in historical["data"]]
-    current_price = prices[-1] if prices else 0
+    
+    # Use current real-time price as the latest price point
+    if current_price and current_price > 0:
+        prices = prices[:-1] + [current_price]  # Replace last price with real-time
     
     # Calculate indicators
     rsi = calculate_rsi(prices)
