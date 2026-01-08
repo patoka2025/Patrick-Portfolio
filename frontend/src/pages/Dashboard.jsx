@@ -343,7 +343,10 @@ export default function Dashboard() {
 
           {/* Right Column - Signals & Alerts */}
           <div className="lg:col-span-4 space-y-4">
-            {/* Signal Analysis */}
+            {/* Combined Analysis - Shows both Technical & Fundamental */}
+            <CombinedSignal selectedPair={selectedPair} />
+
+            {/* Technical Signal Analysis */}
             <SignalCard 
               indicators={indicators} 
               symbol={selectedPair.symbol}
