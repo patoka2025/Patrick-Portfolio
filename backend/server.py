@@ -911,6 +911,86 @@ async def calculate_position(calc: PositionCalculator, from_currency: str = "EUR
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
 
+@api_router.get("/forex/combined-signal/{from_currency}/{to_currency}")
+async def get_combined_signal(from_currency: str, to_currency: str):
+    """Get combined signal from both technical and fundamental analysis"""
+    from_currency = from_currency.upper()
+    to_currency = to_currency.upper()
+    
+    # Get technical analysis
+    technical = await get_technical_indicators(from_currency, to_currency)
+    tech_signal = technical.get("signal", "HOLD")
+    tech_strength = technical.get("signal_strength", 0)
+    
+    # Get fundamental analysis
+    fundamental = await get_fundamental_analysis(from_currency, to_currency)
+    fund_bias = fundamental.get("fundamental_bias", "NEUTRAL")
+    fund_confidence = fundamental.get("confidence", 50)
+    
+    # Convert signals to numeric scores
+    signal_scores = {
+        "STRONG_BUY": 2,
+        "BUY": 1,
+        "HOLD": 0,
+        "NEUTRAL": 0,
+        "SELL": -1,
+        "STRONG_SELL": -2
+    }
+    
+    tech_score = signal_scores.get(tech_signal, 0)
+    fund_score = signal_scores.get(fund_bias, 0)
+    
+    # Weight: Technical 60%, Fundamental 40%
+    # (Technical is more relevant for short-term trading)
+    combined_score = (tech_score * 0.6) + (fund_score * 0.4)
+    
+    # Determine combined signal
+    if combined_score >= 1.5:
+        combined_signal = "STRONG_BUY"
+        action = "Strong buying opportunity - both technical and fundamental align bullish"
+    elif combined_score >= 0.5:
+        combined_signal = "BUY"
+        action = "Buying opportunity - technical indicators favor upside"
+    elif combined_score <= -1.5:
+        combined_signal = "STRONG_SELL"
+        action = "Strong selling opportunity - both technical and fundamental align bearish"
+    elif combined_score <= -0.5:
+        combined_signal = "SELL"
+        action = "Selling opportunity - indicators favor downside"
+    else:
+        combined_signal = "HOLD"
+        action = "Mixed signals - wait for clearer direction"
+    
+    # Check for conflict
+    conflict = False
+    conflict_note = ""
+    if (tech_score > 0 and fund_score < 0) or (tech_score < 0 and fund_score > 0):
+        conflict = True
+        if tech_score > 0:
+            conflict_note = "Technical bullish but fundamentals bearish - consider short-term long with tight stop"
+        else:
+            conflict_note = "Technical bearish but fundamentals bullish - consider waiting for technical confirmation"
+    
+    return {
+        "symbol": f"{from_currency}/{to_currency}",
+        "combined_signal": combined_signal,
+        "combined_score": round(combined_score, 2),
+        "action": action,
+        "technical": {
+            "signal": tech_signal,
+            "strength": tech_strength,
+            "weight": "60%"
+        },
+        "fundamental": {
+            "signal": fund_bias,
+            "confidence": fund_confidence,
+            "weight": "40%"
+        },
+        "conflict": conflict,
+        "conflict_note": conflict_note,
+        "timestamp": datetime.now(timezone.utc).isoformat()
+    }
+
 @api_router.post("/alerts", response_model=PriceAlert)
 async def create_alert(alert_data: AlertCreate):
     """Create a new price alert"""
