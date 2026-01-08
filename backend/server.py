@@ -39,6 +39,7 @@ api_router = APIRouter(prefix="/api")
 
 # Simple in-memory cache for rate data
 rate_cache = {}
+indicators_cache = {}
 CACHE_TTL = 30  # Cache for 30 seconds
 
 # Configure logging
