@@ -578,6 +578,9 @@ async def get_forex_rate(from_currency: str, to_currency: str):
         logger.warning("All forex APIs failed, using demo data")
         return get_demo_rate(from_currency, to_currency)
     
+    # Cache the result
+    rate_cache[cache_key] = (rate_data, datetime.now(timezone.utc))
+    
     return rate_data
 
 def get_demo_rate(from_currency: str, to_currency: str) -> dict:
