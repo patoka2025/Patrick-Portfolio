@@ -591,6 +591,7 @@ def get_demo_rate(from_currency: str, to_currency: str) -> dict:
         "EUR/USD": 1.0856,
         "GBP/USD": 1.2734,
         "USD/JPY": 149.85,
+        "XAU/USD": 2650.50,
     }
     symbol = f"{from_currency}/{to_currency}"
     base_rate = demo_rates.get(symbol, 1.0)
