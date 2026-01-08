@@ -758,6 +758,14 @@ async def get_technical_indicators(from_currency: str, to_currency: str):
     """Calculate technical indicators for a forex pair"""
     from_currency = from_currency.upper()
     to_currency = to_currency.upper()
+    symbol = f"{from_currency}/{to_currency}"
+    
+    # Check cache first
+    cache_key = f"indicators_{symbol}"
+    if cache_key in indicators_cache:
+        cached_data, cached_time = indicators_cache[cache_key]
+        if (datetime.now(timezone.utc) - cached_time).total_seconds() < CACHE_TTL:
+            return cached_data
     
     # Get current real-time price first
     current_rate = await get_forex_rate(from_currency, to_currency)
@@ -801,13 +809,18 @@ async def get_technical_indicators(from_currency: str, to_currency: str):
     
     signal_data = generate_signal(indicators)
     
-    return {
-        "symbol": f"{from_currency}/{to_currency}",
+    result = {
+        "symbol": symbol,
         **indicators,
         "signal": signal_data["signal"],
         "signal_strength": signal_data["strength"],
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
+    
+    # Cache the result
+    indicators_cache[cache_key] = (result, datetime.now(timezone.utc))
+    
+    return result
 
 # ============ Alerts Endpoints ============
 
