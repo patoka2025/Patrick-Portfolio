@@ -1153,6 +1153,80 @@ def calculate_currency_strength(currency: str) -> dict:
     strength = 50  # Base strength
     factors = []
     
+    # Special handling for Gold (XAU)
+    if currency == "XAU":
+        # Real rates (lower = better for gold)
+        rr = indicators.get("real_rates", {})
+        if rr:
+            if rr["value"] < 1:
+                strength += 15
+                factors.append({"name": "Real Rates", "impact": "positive", "detail": f"Low real rates at {rr['value']}%"})
+            elif rr["value"] > 2.5:
+                strength -= 10
+                factors.append({"name": "Real Rates", "impact": "negative", "detail": f"High real rates at {rr['value']}%"})
+            elif rr["value"] < rr.get("previous", rr["value"]):
+                strength += 8
+                factors.append({"name": "Real Rates", "impact": "positive", "detail": f"Falling to {rr['value']}%"})
+        
+        # Inflation expectations (higher = better for gold)
+        ie = indicators.get("inflation_expectations", {})
+        if ie:
+            if ie["value"] > 2.5:
+                strength += 10
+                factors.append({"name": "Inflation Expectations", "impact": "positive", "detail": f"High at {ie['value']}%"})
+            elif ie["value"] > ie.get("previous", ie["value"]):
+                strength += 5
+                factors.append({"name": "Inflation Expectations", "impact": "positive", "detail": f"Rising to {ie['value']}%"})
+        
+        # DXY (lower = better for gold)
+        dxy = indicators.get("dxy_index", {})
+        if dxy:
+            if dxy["value"] < 100:
+                strength += 12
+                factors.append({"name": "US Dollar Index", "impact": "positive", "detail": f"Weak dollar at {dxy['value']}"})
+            elif dxy["value"] > 105:
+                strength -= 8
+                factors.append({"name": "US Dollar Index", "impact": "negative", "detail": f"Strong dollar at {dxy['value']}"})
+            elif dxy["value"] < dxy.get("previous", dxy["value"]):
+                strength += 5
+                factors.append({"name": "US Dollar Index", "impact": "positive", "detail": f"Dollar weakening to {dxy['value']}"})
+        
+        # Central bank buying (higher = better for gold)
+        cb = indicators.get("central_bank_buying", {})
+        if cb:
+            if cb["value"] > 300:
+                strength += 10
+                factors.append({"name": "Central Bank Buying", "impact": "positive", "detail": f"Strong at {cb['value']} tons"})
+            elif cb["value"] > cb.get("previous", cb["value"]):
+                strength += 5
+                factors.append({"name": "Central Bank Buying", "impact": "positive", "detail": f"Increasing to {cb['value']} tons"})
+        
+        # ETF flows (positive = better for gold)
+        etf = indicators.get("etf_flows", {})
+        if etf:
+            if etf["value"] > 0:
+                strength += 8
+                factors.append({"name": "ETF Flows", "impact": "positive", "detail": f"Inflows of {etf['value']} tons"})
+            else:
+                strength -= 5
+                factors.append({"name": "ETF Flows", "impact": "negative", "detail": f"Outflows of {abs(etf['value'])} tons"})
+        
+        # Geopolitical risk (higher = better for gold as safe haven)
+        geo = indicators.get("geopolitical_risk", {})
+        if geo:
+            if geo["value"] > 150:
+                strength += 10
+                factors.append({"name": "Geopolitical Risk", "impact": "positive", "detail": f"High risk index at {geo['value']}"})
+            elif geo["value"] > geo.get("previous", geo["value"]):
+                strength += 5
+                factors.append({"name": "Geopolitical Risk", "impact": "positive", "detail": f"Rising to {geo['value']}"})
+        
+        # Normalize and return
+        strength = max(0, min(100, strength))
+        trend = "bullish" if strength > 60 else "bearish" if strength < 40 else "neutral"
+        return {"strength": strength, "trend": trend, "factors": factors}
+    
+    # Standard currency handling below
     # Interest rate differential (higher = stronger)
     ir = indicators.get("interest_rate", {})
     if ir:
