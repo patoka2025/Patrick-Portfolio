@@ -348,7 +348,10 @@ export const TimeChart = ({ data: initialData, indicators, loading: initialLoadi
                 tick={{ fill: '#888888', fontSize: 10 }}
                 tickLine={{ stroke: '#27272A' }}
                 axisLine={{ stroke: '#27272A' }}
-                interval="preserveStartEnd"
+                interval={Math.floor(chartData.length / 8)}
+                angle={-45}
+                textAnchor="end"
+                height={50}
               />
               <YAxis 
                 domain={[minValue, maxValue]}
@@ -412,7 +415,10 @@ export const TimeChart = ({ data: initialData, indicators, loading: initialLoadi
                 tick={{ fill: '#888888', fontSize: 10 }}
                 tickLine={{ stroke: '#27272A' }}
                 axisLine={{ stroke: '#27272A' }}
-                interval="preserveStartEnd"
+                interval={Math.floor(chartData.length / 8)}
+                angle={-45}
+                textAnchor="end"
+                height={50}
               />
               <YAxis 
                 domain={[minValue, maxValue]}
