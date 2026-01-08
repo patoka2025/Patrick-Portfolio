@@ -1090,6 +1090,16 @@ ECONOMIC_INDICATORS = {
         "pmi_manufacturing": {"value": 48.0, "previous": 47.9, "name": "Manufacturing PMI", "impact": "medium"},
         "pmi_services": {"value": 51.5, "previous": 51.5, "name": "Services PMI", "impact": "medium"},
     },
+    "XAU": {
+        "real_rates": {"value": 1.8, "previous": 2.1, "name": "US Real Interest Rates", "impact": "high"},
+        "inflation_expectations": {"value": 2.4, "previous": 2.2, "name": "Inflation Expectations", "impact": "high"},
+        "dxy_index": {"value": 104.5, "previous": 106.2, "name": "US Dollar Index", "impact": "high"},
+        "central_bank_buying": {"value": 387, "previous": 290, "name": "Central Bank Gold Buying (tons)", "impact": "high"},
+        "etf_flows": {"value": 12.5, "previous": -8.3, "name": "Gold ETF Flows (tons)", "impact": "medium"},
+        "geopolitical_risk": {"value": 165, "previous": 142, "name": "Geopolitical Risk Index", "impact": "medium"},
+        "mine_production": {"value": 3100, "previous": 3090, "name": "Annual Mine Production (tons)", "impact": "low"},
+        "jewelry_demand": {"value": 2100, "previous": 2050, "name": "Jewelry Demand (tons)", "impact": "low"},
+    },
 }
 
 # Economic calendar events
