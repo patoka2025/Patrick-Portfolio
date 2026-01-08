@@ -37,6 +37,10 @@ app = FastAPI()
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+# Simple in-memory cache for rate data
+rate_cache = {}
+CACHE_TTL = 30  # Cache for 30 seconds
+
 # Configure logging
 logging.basicConfig(
     level=logging.INFO,
