@@ -21,6 +21,7 @@ import TimeChart from "@/components/TimeChart";
 import IndicatorPanel from "@/components/IndicatorPanel";
 import AlertsPanel from "@/components/AlertsPanel";
 import SignalCard from "@/components/SignalCard";
+import CombinedSignal from "@/components/CombinedSignal";
 import TakeProfitStopLoss from "@/components/TakeProfitStopLoss";
 import SoundControl from "@/components/SoundControl";
 import FundamentalAnalysis from "@/components/FundamentalAnalysis";
