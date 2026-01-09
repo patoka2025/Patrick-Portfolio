@@ -478,6 +478,72 @@ async def get_forex_rate(from_currency: str, to_currency: str):
     
     rate_data = None
     
+    # Special handling for Gold (XAU/USD)
+    if from_currency == "XAU" and to_currency == "USD":
+        try:
+            async with httpx.AsyncClient() as client:
+                response = await client.get(GOLD_PRICE_API, timeout=10.0)
+                data = response.json()
+                
+                if "items" in data and len(data["items"]) > 0:
+                    gold_data = data["items"][0]
+                    rate = gold_data.get("xauPrice", 0)
+                    
+                    if rate and rate > 0:
+                        # Gold prices have larger spreads
+                        spread = rate * 0.0003  # 0.03% spread for gold
+                        rate_data = {
+                            "symbol": symbol,
+                            "from_currency": from_currency,
+                            "to_currency": to_currency,
+                            "exchange_rate": round(rate, 2),
+                            "bid_price": round(rate - spread, 2),
+                            "ask_price": round(rate + spread, 2),
+                            "last_refreshed": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+                            "timestamp": datetime.now(timezone.utc).isoformat(),
+                            "source": "GoldPrice.org (Real-time)"
+                        }
+                        logger.info(f"Gold price from GoldPrice.org: {rate}")
+        except Exception as e:
+            logger.warning(f"Gold price API failed: {e}")
+        
+        # Fallback to Twelve Data for Gold
+        if not rate_data:
+            try:
+                async with httpx.AsyncClient() as client:
+                    response = await client.get(
+                        f"{TWELVE_DATA_API}/price",
+                        params={"symbol": symbol, "apikey": TWELVE_DATA_KEY},
+                        timeout=10.0
+                    )
+                    data = response.json()
+                    
+                    if "price" in data:
+                        rate = float(data["price"])
+                        spread = rate * 0.0003
+                        rate_data = {
+                            "symbol": symbol,
+                            "from_currency": from_currency,
+                            "to_currency": to_currency,
+                            "exchange_rate": round(rate, 2),
+                            "bid_price": round(rate - spread, 2),
+                            "ask_price": round(rate + spread, 2),
+                            "last_refreshed": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+                            "timestamp": datetime.now(timezone.utc).isoformat(),
+                            "source": "Twelve Data (Real-time)"
+                        }
+            except Exception as e:
+                logger.warning(f"Twelve Data Gold failed: {e}")
+        
+        if not rate_data:
+            rate_data = get_demo_rate(from_currency, to_currency)
+        
+        # Cache and return
+        rate_cache[cache_key] = (rate_data, datetime.now(timezone.utc))
+        return rate_data
+    
+    # Standard forex pairs below
+    
     # Source 1: Twelve Data (real-time, most accurate)
     try:
         async with httpx.AsyncClient() as client:
