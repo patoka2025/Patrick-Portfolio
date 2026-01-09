@@ -485,27 +485,30 @@ async def get_forex_rate(from_currency: str, to_currency: str):
                 response = await client.get(GOLD_PRICE_API, timeout=10.0)
                 data = response.json()
                 
-                if "items" in data and len(data["items"]) > 0:
-                    gold_data = data["items"][0]
-                    rate = gold_data.get("xauPrice", 0)
-                    
-                    if rate and rate > 0:
-                        # Gold prices have larger spreads
-                        spread = rate * 0.0003  # 0.03% spread for gold
-                        rate_data = {
-                            "symbol": symbol,
-                            "from_currency": from_currency,
-                            "to_currency": to_currency,
-                            "exchange_rate": round(rate, 2),
-                            "bid_price": round(rate - spread, 2),
-                            "ask_price": round(rate + spread, 2),
-                            "last_refreshed": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
-                            "timestamp": datetime.now(timezone.utc).isoformat(),
-                            "source": "GoldPrice.org (Real-time)"
-                        }
-                        logger.info(f"Gold price from GoldPrice.org: {rate}")
+                if isinstance(data, list) and len(data) > 0:
+                    # Get the first platform's premium prices
+                    spread_prices = data[0].get("spreadProfilePrices", [])
+                    if spread_prices:
+                        premium = spread_prices[0]
+                        bid = premium.get("bid", 0)
+                        ask = premium.get("ask", 0)
+                        rate = (bid + ask) / 2
+                        
+                        if rate and rate > 0:
+                            rate_data = {
+                                "symbol": symbol,
+                                "from_currency": from_currency,
+                                "to_currency": to_currency,
+                                "exchange_rate": round(rate, 2),
+                                "bid_price": round(bid, 2),
+                                "ask_price": round(ask, 2),
+                                "last_refreshed": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+                                "timestamp": datetime.now(timezone.utc).isoformat(),
+                                "source": "Swissquote (Real-time)"
+                            }
+                            logger.info(f"Gold price from Swissquote: {rate}")
         except Exception as e:
-            logger.warning(f"Gold price API failed: {e}")
+            logger.warning(f"Swissquote Gold API failed: {e}")
         
         # Fallback to Twelve Data for Gold
         if not rate_data:
