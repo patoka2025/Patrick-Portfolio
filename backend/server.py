@@ -30,7 +30,7 @@ TWELVE_DATA_API = 'https://api.twelvedata.com'
 TWELVE_DATA_KEY = os.environ.get('TWELVE_DATA_KEY', 'demo')
 FRANKFURTER_API = 'https://api.frankfurter.app'
 EXCHANGE_RATE_API = 'https://open.er-api.com/v6/latest'
-GOLD_PRICE_API = 'https://data-asg.goldprice.org/dbXRates/USD'
+GOLD_PRICE_API = 'https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD'
 
 # Create the main app
 app = FastAPI()
