@@ -1082,6 +1082,125 @@ async def get_combined_signal(from_currency: str, to_currency: str):
         else:
             conflict_note = "Technical bearish but fundamentals bullish - consider waiting for technical confirmation"
     
+    # ========== TRADE CONFIDENCE CALCULATION ==========
+    trade_confidence = 0
+    confidence_factors = []
+    
+    # Factor 1: Signal Alignment (0-40 points)
+    if (tech_score > 0 and fund_score > 0) or (tech_score < 0 and fund_score < 0):
+        # Signals agree
+        alignment_score = 40
+        confidence_factors.append({
+            "factor": "Signal Alignment",
+            "status": "aligned",
+            "score": 40,
+            "detail": "Technical and Fundamental signals agree"
+        })
+    elif tech_score == 0 or fund_score == 0:
+        # One is neutral
+        alignment_score = 20
+        confidence_factors.append({
+            "factor": "Signal Alignment",
+            "status": "partial",
+            "score": 20,
+            "detail": "One signal is neutral"
+        })
+    else:
+        # Signals conflict
+        alignment_score = 0
+        confidence_factors.append({
+            "factor": "Signal Alignment",
+            "status": "conflict",
+            "score": 0,
+            "detail": "Technical and Fundamental signals conflict"
+        })
+    trade_confidence += alignment_score
+    
+    # Factor 2: Technical Strength (0-25 points)
+    tech_strength_abs = abs(tech_strength)
+    if tech_strength_abs >= 3:
+        tech_conf_score = 25
+        tech_status = "strong"
+    elif tech_strength_abs >= 2:
+        tech_conf_score = 18
+        tech_status = "moderate"
+    elif tech_strength_abs >= 1:
+        tech_conf_score = 10
+        tech_status = "weak"
+    else:
+        tech_conf_score = 0
+        tech_status = "neutral"
+    
+    confidence_factors.append({
+        "factor": "Technical Strength",
+        "status": tech_status,
+        "score": tech_conf_score,
+        "detail": f"Strength: {tech_strength}"
+    })
+    trade_confidence += tech_conf_score
+    
+    # Factor 3: Fundamental Confidence (0-25 points)
+    if fund_confidence >= 80:
+        fund_conf_score = 25
+        fund_status = "high"
+    elif fund_confidence >= 65:
+        fund_conf_score = 18
+        fund_status = "moderate"
+    elif fund_confidence >= 50:
+        fund_conf_score = 10
+        fund_status = "low"
+    else:
+        fund_conf_score = 5
+        fund_status = "very_low"
+    
+    confidence_factors.append({
+        "factor": "Fundamental Confidence",
+        "status": fund_status,
+        "score": fund_conf_score,
+        "detail": f"Confidence: {fund_confidence}%"
+    })
+    trade_confidence += fund_conf_score
+    
+    # Factor 4: Signal Clarity (0-10 points)
+    if abs(combined_score) >= 1.5:
+        clarity_score = 10
+        clarity_status = "clear"
+    elif abs(combined_score) >= 0.8:
+        clarity_score = 6
+        clarity_status = "moderate"
+    elif abs(combined_score) >= 0.3:
+        clarity_score = 3
+        clarity_status = "weak"
+    else:
+        clarity_score = 0
+        clarity_status = "unclear"
+    
+    confidence_factors.append({
+        "factor": "Signal Clarity",
+        "status": clarity_status,
+        "score": clarity_score,
+        "detail": f"Combined score: {combined_score:.2f}"
+    })
+    trade_confidence += clarity_score
+    
+    # Determine trade recommendation based on confidence
+    if trade_confidence >= 80:
+        trade_recommendation = "STRONG_ENTRY"
+        trade_advice = "High confidence - Consider entering with standard position size"
+        risk_level = "low"
+    elif trade_confidence >= 60:
+        trade_recommendation = "ENTRY"
+        trade_advice = "Moderate confidence - Consider entering with reduced position size"
+        risk_level = "moderate"
+    elif trade_confidence >= 40:
+        trade_recommendation = "CAUTION"
+        trade_advice = "Low confidence - Wait for better setup or use minimal position"
+        risk_level = "high"
+    else:
+        trade_recommendation = "NO_TRADE"
+        trade_advice = "Very low confidence - Do not trade, wait for signal alignment"
+        risk_level = "very_high"
+    
     return {
         "symbol": f"{from_currency}/{to_currency}",
         "combined_signal": combined_signal,
@@ -1099,6 +1218,13 @@ async def get_combined_signal(from_currency: str, to_currency: str):
         },
         "conflict": conflict,
         "conflict_note": conflict_note,
+        "trade_confidence": {
+            "score": trade_confidence,
+            "recommendation": trade_recommendation,
+            "advice": trade_advice,
+            "risk_level": risk_level,
+            "factors": confidence_factors
+        },
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
 

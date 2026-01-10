@@ -3,6 +3,7 @@ import axios from "axios";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Progress } from "@/components/ui/progress";
 import { 
   TrendingUp, 
   TrendingDown, 
@@ -11,7 +12,13 @@ import {
   Scale,
   BarChart3,
   Globe,
-  Zap
+  Zap,
+  Shield,
+  Target,
+  CheckCircle2,
+  XCircle,
+  AlertCircle,
+  Activity
 } from "lucide-react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -55,6 +62,72 @@ export const CombinedSignal = ({ selectedPair }) => {
     return Minus;
   };
 
+  const getConfidenceColor = (score) => {
+    if (score >= 80) return "text-[#00FF94]";
+    if (score >= 60) return "text-[#00F0FF]";
+    if (score >= 40) return "text-[#FFB800]";
+    return "text-[#FF0055]";
+  };
+
+  const getConfidenceBg = (score) => {
+    if (score >= 80) return "bg-[#00FF94]";
+    if (score >= 60) return "bg-[#00F0FF]";
+    if (score >= 40) return "bg-[#FFB800]";
+    return "bg-[#FF0055]";
+  };
+
+  const getRecommendationStyle = (rec) => {
+    switch (rec) {
+      case "STRONG_ENTRY":
+        return { bg: "bg-[#00FF94]/20", border: "border-[#00FF94]/50", text: "text-[#00FF94]", icon: CheckCircle2 };
+      case "ENTRY":
+        return { bg: "bg-[#00F0FF]/20", border: "border-[#00F0FF]/50", text: "text-[#00F0FF]", icon: Target };
+      case "CAUTION":
+        return { bg: "bg-[#FFB800]/20", border: "border-[#FFB800]/50", text: "text-[#FFB800]", icon: AlertCircle };
+      case "NO_TRADE":
+        return { bg: "bg-[#FF0055]/20", border: "border-[#FF0055]/50", text: "text-[#FF0055]", icon: XCircle };
+      default:
+        return { bg: "bg-muted/20", border: "border-muted/50", text: "text-muted-foreground", icon: Minus };
+    }
+  };
+
+  const getRiskStyle = (risk) => {
+    switch (risk) {
+      case "low":
+        return { color: "text-[#00FF94]", label: "LOW RISK" };
+      case "moderate":
+        return { color: "text-[#FFB800]", label: "MODERATE RISK" };
+      case "high":
+        return { color: "text-[#FF6B00]", label: "HIGH RISK" };
+      case "very_high":
+        return { color: "text-[#FF0055]", label: "VERY HIGH RISK" };
+      default:
+        return { color: "text-muted-foreground", label: "UNKNOWN" };
+    }
+  };
+
+  const getFactorStatusIcon = (status) => {
+    switch (status) {
+      case "aligned":
+      case "strong":
+      case "high":
+      case "clear":
+        return <CheckCircle2 className="w-3 h-3 text-[#00FF94]" />;
+      case "partial":
+      case "moderate":
+        return <AlertCircle className="w-3 h-3 text-[#FFB800]" />;
+      case "conflict":
+      case "weak":
+      case "low":
+      case "very_low":
+      case "unclear":
+      case "neutral":
+        return <XCircle className="w-3 h-3 text-[#FF0055]" />;
+      default:
+        return <Minus className="w-3 h-3 text-muted-foreground" />;
+    }
+  };
+
   if (loading) {
     return (
       <Card className="trading-card">
@@ -69,6 +142,10 @@ export const CombinedSignal = ({ selectedPair }) => {
   }
 
   const SignalIcon = getSignalIcon(data?.combined_signal);
+  const tradeConf = data?.trade_confidence || {};
+  const recStyle = getRecommendationStyle(tradeConf.recommendation);
+  const riskStyle = getRiskStyle(tradeConf.risk_level);
+  const RecIcon = recStyle.icon;
 
   return (
     <Card className={`trading-card border ${getSignalBg(data?.combined_signal)}`} data-testid="combined-signal-card">
@@ -79,14 +156,96 @@ export const CombinedSignal = ({ selectedPair }) => {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {/* Main Combined Signal */}
-        <div className="text-center py-3">
-          <div className={`text-3xl font-black tracking-tight ${getSignalColor(data?.combined_signal)} flex items-center justify-center gap-2`}>
-            <SignalIcon className="w-8 h-8" />
-            {data?.combined_signal || "ANALYZING"}
+        {/* Trade Confidence Indicator - NEW */}
+        <div className={`p-4 rounded-sm border ${recStyle.border} ${recStyle.bg}`} data-testid="trade-confidence">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <Shield className="w-5 h-5 text-[#00F0FF]" />
+              <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+                Trade Confidence
+              </span>
+            </div>
+            <Badge variant="outline" className={`${riskStyle.color} border-current font-mono text-[10px]`}>
+              {riskStyle.label}
+            </Badge>
           </div>
-          <div className="text-xs text-muted-foreground mt-2 px-4">
-            {data?.action}
+          
+          {/* Confidence Score */}
+          <div className="text-center mb-3">
+            <div className={`text-5xl font-black ${getConfidenceColor(tradeConf.score)}`}>
+              {tradeConf.score || 0}
+              <span className="text-xl text-muted-foreground">%</span>
+            </div>
+            <div className={`text-lg font-bold font-mono ${recStyle.text} flex items-center justify-center gap-2 mt-1`}>
+              <RecIcon className="w-5 h-5" />
+              {tradeConf.recommendation?.replace("_", " ") || "ANALYZING"}
+            </div>
+          </div>
+          
+          {/* Confidence Progress Bar */}
+          <div className="mb-3">
+            <div className="flex justify-between text-[10px] font-mono text-muted-foreground mb-1">
+              <span>No Trade</span>
+              <span>Caution</span>
+              <span>Entry</span>
+              <span>Strong</span>
+            </div>
+            <div className="h-3 bg-secondary/50 rounded-full overflow-hidden relative">
+              {/* Threshold markers */}
+              <div className="absolute left-[40%] top-0 bottom-0 w-px bg-muted-foreground/30" />
+              <div className="absolute left-[60%] top-0 bottom-0 w-px bg-muted-foreground/30" />
+              <div className="absolute left-[80%] top-0 bottom-0 w-px bg-muted-foreground/30" />
+              {/* Progress fill */}
+              <div 
+                className={`h-full transition-all duration-500 ${getConfidenceBg(tradeConf.score)}`}
+                style={{ width: `${tradeConf.score || 0}%` }}
+              />
+            </div>
+          </div>
+          
+          {/* Trade Advice */}
+          <div className="text-xs text-center text-muted-foreground px-2">
+            {tradeConf.advice}
+          </div>
+        </div>
+
+        {/* Confidence Factors Breakdown */}
+        <div className="space-y-2">
+          <h4 className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+            Confidence Factors
+          </h4>
+          {tradeConf.factors?.map((factor, index) => (
+            <div 
+              key={index}
+              className="flex items-center justify-between p-2 bg-secondary/20 rounded-sm"
+            >
+              <div className="flex items-center gap-2">
+                {getFactorStatusIcon(factor.status)}
+                <span className="text-xs">{factor.factor}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] text-muted-foreground">{factor.detail}</span>
+                <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-mono">
+                  +{factor.score}
+                </Badge>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Main Combined Signal */}
+        <div className="pt-3 border-t border-border/40">
+          <div className="text-center py-2">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground mb-1">
+              Combined Signal
+            </div>
+            <div className={`text-2xl font-black tracking-tight ${getSignalColor(data?.combined_signal)} flex items-center justify-center gap-2`}>
+              <SignalIcon className="w-6 h-6" />
+              {data?.combined_signal || "ANALYZING"}
+            </div>
+            <div className="text-xs text-muted-foreground mt-1 px-4">
+              {data?.action}
+            </div>
           </div>
         </div>
 
@@ -138,33 +297,22 @@ export const CombinedSignal = ({ selectedPair }) => {
           </div>
         </div>
 
-        {/* Combined Score Meter */}
-        <div className="pt-2">
-          <div className="flex justify-between text-[10px] font-mono text-muted-foreground mb-1">
-            <span>Strong Sell</span>
-            <span>Combined Score: {data?.combined_score}</span>
-            <span>Strong Buy</span>
-          </div>
-          <div className="h-2 bg-secondary rounded-full relative overflow-hidden">
-            {/* Center line */}
-            <div className="absolute top-0 bottom-0 left-1/2 w-px bg-muted-foreground/50 -translate-x-1/2 z-10" />
-            {/* Score indicator */}
-            <div 
-              className={`absolute top-0 bottom-0 transition-all duration-500 ${
-                data?.combined_score >= 0 ? 'bg-[#00FF94]' : 'bg-[#FF0055]'
-              }`}
-              style={{
-                left: data?.combined_score >= 0 ? '50%' : 'auto',
-                right: data?.combined_score < 0 ? '50%' : 'auto',
-                width: `${Math.min(Math.abs(data?.combined_score || 0) * 25, 50)}%`
-              }}
-            />
-          </div>
-        </div>
-
         {/* Legend */}
         <div className="text-[10px] text-center text-muted-foreground pt-2 border-t border-border/20">
-          Technical (60%) + Fundamental (40%) = Combined Signal
+          <div className="flex justify-center gap-4 flex-wrap">
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-[#00FF94]" /> 80-100 Strong Entry
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-[#00F0FF]" /> 60-79 Entry
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-[#FFB800]" /> 40-59 Caution
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-[#FF0055]" /> 0-39 No Trade
+            </span>
+          </div>
         </div>
       </CardContent>
     </Card>
