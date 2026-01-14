@@ -27,6 +27,10 @@ db = client[os.environ['DB_NAME']]
 ALPHA_VANTAGE_API_KEY = os.environ.get('ALPHA_VANTAGE_API_KEY', '')
 ALPHA_VANTAGE_BASE_URL = "https://www.alphavantage.co/query"
 
+# Cache for real-time rates (to avoid hitting API limits)
+rate_cache = {}
+CACHE_DURATION_SECONDS = 30  # Cache rates for 30 seconds
+
 # Create the main app without a prefix
 app = FastAPI()
 
