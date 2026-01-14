@@ -996,6 +996,10 @@ async def get_forex_candles(
     from_sym = from_symbol.upper()
     to_sym = to_symbol.upper()
     
+    # First, get the real-time rate (we'll need it either way)
+    real_rate = await get_realtime_rate(from_sym, to_sym)
+    current_live_price = real_rate.get("rate") if real_rate else None
+    
     # Fetch candles based on interval
     if interval in ["1d", "1D", "D"]:
         candles = await fetch_forex_daily(from_sym, to_sym)
@@ -1007,22 +1011,20 @@ async def get_forex_candles(
     if not candles:
         demo_mode = True
         
-        # First try to get real-time rate from Alpha Vantage
-        real_rate = await get_realtime_rate(from_sym, to_sym)
-        
-        if real_rate and real_rate.get("rate"):
-            base_price = real_rate["rate"]
-            logger.info(f"Using real-time rate for {from_sym}/{to_sym}: {base_price}")
+        if current_live_price:
+            base_price = current_live_price
+            logger.info(f"Using real-time rate for demo data {from_sym}/{to_sym}: {base_price}")
         else:
-            # Fallback to hardcoded rates (should rarely happen)
+            # Fallback to hardcoded rates
             demo_rates = {
-                "EUR": {"USD": 1.1650},
-                "GBP": {"USD": 1.3050},
+                "EUR": {"USD": 1.1655},
+                "GBP": {"USD": 1.2655},
                 "USD": {"JPY": 149.50, "CHF": 0.8850, "CAD": 1.3450},
                 "AUD": {"USD": 0.6550},
                 "NZD": {"USD": 0.6150},
             }
             base_price = demo_rates.get(from_sym, {}).get(to_sym, 1.0)
+            current_live_price = base_price  # Use fallback as live price too
             logger.warning(f"Using fallback rate for {from_sym}/{to_sym}: {base_price}")
         
         interval_minutes = {
@@ -1030,10 +1032,6 @@ async def get_forex_candles(
         }.get(interval, 60)
         
         candles = generate_demo_candles(base_price, 200, interval_minutes)
-    
-    # Always try to get real-time rate for accurate current price
-    real_rate = await get_realtime_rate(from_sym, to_sym)
-    current_live_price = real_rate.get("rate") if real_rate else None
     
     if not candles:
         raise HTTPException(status_code=404, detail="No data available")
