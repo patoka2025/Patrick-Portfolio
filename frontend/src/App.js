@@ -181,7 +181,7 @@ const TradingChart = ({ symbol, timeframe, onPriceUpdate }) => {
 
     // Add SMA 20
     if (showIndicators.sma20 && chartData.indicators?.sma_20) {
-      const sma20Series = chart.addLineSeries({
+      const sma20Series = chart.addSeries(LineSeries, {
         color: "#3b82f6",
         lineWidth: 1,
         title: "SMA 20",
@@ -194,7 +194,7 @@ const TradingChart = ({ symbol, timeframe, onPriceUpdate }) => {
 
     // Add SMA 50
     if (showIndicators.sma50 && chartData.indicators?.sma_50) {
-      const sma50Series = chart.addLineSeries({
+      const sma50Series = chart.addSeries(LineSeries, {
         color: "#f59e0b",
         lineWidth: 1,
         title: "SMA 50",
@@ -207,7 +207,7 @@ const TradingChart = ({ symbol, timeframe, onPriceUpdate }) => {
 
     // Add Bollinger Bands
     if (showIndicators.bollinger && chartData.indicators?.bollinger) {
-      const bbUpper = chart.addLineSeries({
+      const bbUpper = chart.addSeries(LineSeries, {
         color: "#8b5cf6",
         lineWidth: 1,
         lineStyle: 2,
@@ -218,7 +218,7 @@ const TradingChart = ({ symbol, timeframe, onPriceUpdate }) => {
         chartData.indicators.bollinger.map((d) => ({ time: d.time, value: d.upper }))
       );
 
-      const bbLower = chart.addLineSeries({
+      const bbLower = chart.addSeries(LineSeries, {
         color: "#8b5cf6",
         lineWidth: 1,
         lineStyle: 2,
