@@ -849,52 +849,40 @@ async def get_realtime_rate(from_symbol: str, to_symbol: str) -> Optional[dict]:
 
 
 def generate_demo_candles(base_price: float, count: int = 200, interval_minutes: int = 60) -> List[ForexCandle]:
-    """Generate demo candles when API limit is reached - ending at the real current price"""
+    """Generate demo candles ending EXACTLY at the real current price"""
     candles = []
     now = datetime.now(timezone.utc)
     
-    # Generate price series that ends at the base_price (current real price)
-    # Start from a random offset and walk toward the current price
-    start_offset = (np.random.random() - 0.5) * base_price * 0.02  # ±2% from current
-    price = base_price + start_offset
+    # We want the LAST candle to close at base_price (the real current price)
+    # Work backwards to generate historical prices
     
-    # Store all prices first, then adjust to end at base_price
-    prices = [price]
+    # Generate close prices - last one is the real price, work backwards
+    close_prices = [base_price]  # Last candle closes at real price
+    price = base_price
+    
     for i in range(count - 1):
-        # Random walk with mean reversion toward base_price
-        drift = (base_price - price) * 0.01  # Gentle pull toward target
-        change = drift + (np.random.random() - 0.5) * (base_price * 0.0015)
-        price = price + change
-        prices.append(price)
+        # Random walk backwards with small changes
+        change = (np.random.random() - 0.5) * (base_price * 0.0012)  # ~12 pips variation
+        price = price - change  # Subtract because we're going backwards
+        close_prices.insert(0, price)  # Insert at beginning
     
-    # Adjust the last price to be exactly the base_price
-    prices[-1] = base_price
-    
-    # Generate candles from prices
+    # Generate candles in chronological order
     for i in range(count):
-        idx = count - 1 - i  # Reverse order for timestamps
-        timestamp = now - timedelta(minutes=idx * interval_minutes)
+        timestamp = now - timedelta(minutes=(count - 1 - i) * interval_minutes)
         unix_time = int(timestamp.timestamp())
         
-        current_price = prices[count - 1 - i]
+        close = close_prices[i]
         
-        # Generate OHLC around the price
-        volatility = base_price * 0.0008  # ~8 pips for forex
-        high = current_price + np.random.random() * volatility
-        low = current_price - np.random.random() * volatility
-        
+        # Open is previous close (or current close for first candle)
         if i == 0:
-            # First candle - use previous price as open
-            open_p = prices[count - 2] if count > 1 else current_price
+            open_p = close + (np.random.random() - 0.5) * (base_price * 0.0005)
         else:
-            # Use previous close as open
-            open_p = candles[-1].close
+            open_p = close_prices[i - 1]
         
-        close = current_price
-        
-        # Ensure high/low contain open and close
-        high = max(high, open_p, close)
-        low = min(low, open_p, close)
+        # Generate high/low
+        volatility = base_price * 0.0006  # ~6 pips
+        high = max(open_p, close) + np.random.random() * volatility
+        low = min(open_p, close) - np.random.random() * volatility
         
         candles.append(ForexCandle(
             time=unix_time,
@@ -904,6 +892,17 @@ def generate_demo_candles(base_price: float, count: int = 200, interval_minutes:
             close=round(close, 5),
             volume=0
         ))
+    
+    # Ensure the very last candle closes EXACTLY at base_price
+    if candles:
+        candles[-1] = ForexCandle(
+            time=candles[-1].time,
+            open=candles[-1].open,
+            high=max(candles[-1].high, base_price),
+            low=min(candles[-1].low, base_price),
+            close=round(base_price, 5),
+            volume=0
+        )
     
     return candles
 
