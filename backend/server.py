@@ -29,7 +29,7 @@ ALPHA_VANTAGE_BASE_URL = "https://www.alphavantage.co/query"
 
 # Cache for real-time rates (to avoid hitting API limits)
 rate_cache = {}
-CACHE_DURATION_SECONDS = 30  # Cache rates for 30 seconds
+CACHE_DURATION_SECONDS = 60  # Cache rates for 60 seconds to avoid rate limits
 
 # Create the main app without a prefix
 app = FastAPI()
