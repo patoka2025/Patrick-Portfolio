@@ -1000,11 +1000,12 @@ async def get_forex_candles(
     real_rate = await get_realtime_rate(from_sym, to_sym)
     current_live_price = real_rate.get("rate") if real_rate else None
     
-    # Fetch candles based on interval
+    # For free Alpha Vantage tier, only daily data works
+    # Intraday requires premium, so we skip it to avoid rate limit hits
+    candles = []
     if interval in ["1d", "1D", "D"]:
         candles = await fetch_forex_daily(from_sym, to_sym)
-    else:
-        candles = await fetch_forex_intraday(from_sym, to_sym, interval)
+    # Note: Skipping intraday fetch since free tier doesn't support FX_INTRADAY
     
     # If no candles, generate demo data using REAL-TIME price
     demo_mode = False
