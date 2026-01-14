@@ -820,7 +820,18 @@ async def fetch_forex_daily(from_symbol: str, to_symbol: str) -> List[ForexCandl
 
 
 async def get_realtime_rate(from_symbol: str, to_symbol: str) -> Optional[dict]:
-    """Get real-time exchange rate"""
+    """Get real-time exchange rate with caching"""
+    global rate_cache
+    
+    cache_key = f"{from_symbol}/{to_symbol}"
+    current_time = datetime.now(timezone.utc).timestamp()
+    
+    # Check cache first
+    if cache_key in rate_cache:
+        cached_data, cached_time = rate_cache[cache_key]
+        if current_time - cached_time < CACHE_DURATION_SECONDS:
+            logger.info(f"Using cached rate for {cache_key}: {cached_data.get('rate')}")
+            return cached_data
     
     params = {
         "function": "CURRENCY_EXCHANGE_RATE",
@@ -836,7 +847,7 @@ async def get_realtime_rate(from_symbol: str, to_symbol: str) -> Optional[dict]:
             
             if "Realtime Currency Exchange Rate" in data:
                 rate_data = data["Realtime Currency Exchange Rate"]
-                return {
+                result = {
                     "from": rate_data.get("1. From_Currency Code"),
                     "to": rate_data.get("3. To_Currency Code"),
                     "rate": float(rate_data.get("5. Exchange Rate", 0)),
@@ -844,6 +855,14 @@ async def get_realtime_rate(from_symbol: str, to_symbol: str) -> Optional[dict]:
                     "ask": float(rate_data.get("9. Ask Price", 0)),
                     "timestamp": rate_data.get("6. Last Refreshed")
                 }
+                # Cache the result
+                rate_cache[cache_key] = (result, current_time)
+                logger.info(f"Fetched fresh rate for {cache_key}: {result.get('rate')}")
+                return result
+            
+            # Check for rate limit or error
+            if "Note" in data or "Information" in data:
+                logger.warning(f"Alpha Vantage rate limit for {cache_key}")
             
             return None
             
