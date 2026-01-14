@@ -860,14 +860,23 @@ async def get_realtime_rate(from_symbol: str, to_symbol: str) -> Optional[dict]:
                 logger.info(f"Fetched fresh rate for {cache_key}: {result.get('rate')}")
                 return result
             
-            # Check for rate limit or error
+            # Check for rate limit or error - use stale cache if available
             if "Note" in data or "Information" in data:
                 logger.warning(f"Alpha Vantage rate limit for {cache_key}")
+                # Return stale cache if available (better than nothing)
+                if cache_key in rate_cache:
+                    cached_data, _ = rate_cache[cache_key]
+                    logger.info(f"Using stale cached rate for {cache_key}: {cached_data.get('rate')}")
+                    return cached_data
             
             return None
             
     except Exception as e:
         logger.error(f"Error fetching realtime rate: {e}")
+        # Return stale cache if available
+        if cache_key in rate_cache:
+            cached_data, _ = rate_cache[cache_key]
+            return cached_data
         return None
 
 
