@@ -672,7 +672,8 @@ function App() {
     stop_loss_pips: 30,
   });
 
-  const currentPrice = chartData?.candles?.[chartData.candles.length - 1]?.close;
+  // Use live price if available, otherwise fallback to last candle close
+  const currentPrice = chartData?.live_price || chartData?.candles?.[chartData.candles.length - 1]?.close;
 
   const fetchChartData = useCallback(async () => {
     setChartLoading(true);
