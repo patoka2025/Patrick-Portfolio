@@ -1022,6 +1022,10 @@ async def get_forex_candles(
         
         candles = generate_demo_candles(base_price, 200, interval_minutes)
     
+    # Always try to get real-time rate for accurate current price
+    real_rate = await get_realtime_rate(from_sym, to_sym)
+    current_live_price = real_rate.get("rate") if real_rate else None
+    
     if not candles:
         raise HTTPException(status_code=404, detail="No data available")
     
@@ -1030,6 +1034,7 @@ async def get_forex_candles(
         "timeframe": interval,
         "candles": [c.model_dump() for c in candles],
         "demo_mode": demo_mode,
+        "live_price": current_live_price,  # Add live price to response
         "indicators": {},
         "signals": [],
         "current_analysis": None
