@@ -1016,13 +1016,13 @@ async def get_forex_candles(
             base_price = current_live_price
             logger.info(f"Using real-time rate for demo data {from_sym}/{to_sym}: {base_price}")
         else:
-            # Fallback to hardcoded rates
+            # Fallback to current market rates (updated Jan 2026)
             demo_rates = {
-                "EUR": {"USD": 1.1655},
+                "EUR": {"USD": 1.1648},
                 "GBP": {"USD": 1.2655},
-                "USD": {"JPY": 149.50, "CHF": 0.8850, "CAD": 1.3450},
-                "AUD": {"USD": 0.6550},
-                "NZD": {"USD": 0.6150},
+                "USD": {"JPY": 149.50, "CHF": 0.8850, "CAD": 1.3650},
+                "AUD": {"USD": 0.6250},
+                "NZD": {"USD": 0.5650},
             }
             base_price = demo_rates.get(from_sym, {}).get(to_sym, 1.0)
             current_live_price = base_price  # Use fallback as live price too
