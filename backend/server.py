@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, HTTPException
+from fastapi import FastAPI, APIRouter, HTTPException, BackgroundTasks
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -8,10 +8,12 @@ from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
 from typing import List, Optional, Dict, Any
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import numpy as np
 import pandas as pd
 from scipy import stats
+import httpx
+import asyncio
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -20,6 +22,10 @@ load_dotenv(ROOT_DIR / '.env')
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
+
+# Alpha Vantage API
+ALPHA_VANTAGE_API_KEY = os.environ.get('ALPHA_VANTAGE_API_KEY', '')
+ALPHA_VANTAGE_BASE_URL = "https://www.alphavantage.co/query"
 
 # Create the main app without a prefix
 app = FastAPI()
@@ -34,6 +40,18 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# Forex pairs
+FOREX_PAIRS = [
+    {"symbol": "EUR/USD", "from": "EUR", "to": "USD", "name": "Euro / US Dollar"},
+    {"symbol": "GBP/USD", "from": "GBP", "to": "USD", "name": "British Pound / US Dollar"},
+    {"symbol": "USD/JPY", "from": "USD", "to": "JPY", "name": "US Dollar / Japanese Yen"},
+    {"symbol": "USD/CHF", "from": "USD", "to": "CHF", "name": "US Dollar / Swiss Franc"},
+    {"symbol": "AUD/USD", "from": "AUD", "to": "USD", "name": "Australian Dollar / US Dollar"},
+    {"symbol": "USD/CAD", "from": "USD", "to": "CAD", "name": "US Dollar / Canadian Dollar"},
+    {"symbol": "NZD/USD", "from": "NZD", "to": "USD", "name": "New Zealand Dollar / US Dollar"},
+    {"symbol": "EUR/GBP", "from": "EUR", "to": "GBP", "name": "Euro / British Pound"},
+]
+
 
 # ============= Models =============
 
@@ -43,8 +61,18 @@ class PriceData(BaseModel):
     high: float
     low: float
     close: float
-    volume: float
-    timestamp: Optional[datetime] = None
+    volume: float = 0
+    timestamp: Optional[str] = None
+
+
+class ForexCandle(BaseModel):
+    """Forex candlestick data"""
+    time: int  # Unix timestamp
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float = 0
 
 
 class TechnicalIndicators(BaseModel):
@@ -62,6 +90,10 @@ class TechnicalIndicators(BaseModel):
     ema_12: float = Field(description="12-period Exponential Moving Average")
     ema_26: float = Field(description="26-period Exponential Moving Average")
     trend: str = Field(description="uptrend/downtrend/sideways")
+    bollinger_upper: Optional[float] = None
+    bollinger_lower: Optional[float] = None
+    bollinger_middle: Optional[float] = None
+    atr: Optional[float] = None  # Average True Range
 
 
 class NoiseAnalysis(BaseModel):
@@ -95,12 +127,22 @@ class SignalValidation(BaseModel):
     conflicts: List[str] = Field(description="List of conflicting indicators")
 
 
+class ChartSignal(BaseModel):
+    """Signal marker for chart display"""
+    time: int  # Unix timestamp
+    position: str  # "aboveBar" or "belowBar"
+    color: str
+    shape: str  # "arrowUp", "arrowDown", "circle"
+    text: str
+    size: int = 2
+
+
 class Signal(BaseModel):
     """Trading signal with full analysis"""
     model_config = ConfigDict(extra="ignore")
     
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    symbol: str = Field(description="Trading symbol (e.g., BTC/USD)")
+    symbol: str = Field(description="Trading symbol (e.g., EUR/USD)")
     signal_type: str = Field(description="buy/sell")
     entry_price: float
     target_price: Optional[float] = None
@@ -117,6 +159,7 @@ class Signal(BaseModel):
     outcome: Optional[str] = None  # win/loss/pending
     actual_exit_price: Optional[float] = None
     profit_loss_percent: Optional[float] = None
+    profit_loss_pips: Optional[float] = None
     
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     validated_at: Optional[datetime] = None
@@ -130,7 +173,7 @@ class SignalCreate(BaseModel):
     target_price: Optional[float] = None
     stop_loss: Optional[float] = None
     timeframe: str = "1h"
-    price_history: List[PriceData] = Field(min_length=50, description="At least 50 price data points")
+    price_history: Optional[List[PriceData]] = None
 
 
 class SignalOutcome(BaseModel):
@@ -148,72 +191,157 @@ class AnalyticsResponse(BaseModel):
     avg_loss_on_losses: float
     profit_factor: float
     avg_signal_strength: float
+    total_pips: float
     signals_by_confidence: Dict[str, int]
     signals_by_outcome: Dict[str, int]
+    signals_by_pair: Dict[str, Dict[str, int]]
     recent_performance: List[Dict[str, Any]]
+
+
+class ForexDataResponse(BaseModel):
+    """Forex data response with candles and indicators"""
+    symbol: str
+    timeframe: str
+    candles: List[ForexCandle]
+    indicators: Dict[str, List[Dict[str, Any]]]
+    signals: List[ChartSignal]
+    current_analysis: Optional[Dict[str, Any]] = None
 
 
 # ============= Technical Analysis Functions =============
 
-def calculate_rsi(prices: List[float], period: int = 14) -> float:
-    """Calculate RSI (Relative Strength Index)"""
+def calculate_rsi(prices: List[float], period: int = 14) -> List[float]:
+    """Calculate RSI for all prices"""
     if len(prices) < period + 1:
-        return 50.0
+        return [50.0] * len(prices)
     
-    deltas = np.diff(prices)
-    gains = np.where(deltas > 0, deltas, 0)
-    losses = np.where(deltas < 0, -deltas, 0)
+    rsi_values = [50.0] * period
     
-    avg_gain = np.mean(gains[-period:])
-    avg_loss = np.mean(losses[-period:])
+    for i in range(period, len(prices)):
+        window = prices[i-period:i+1]
+        deltas = np.diff(window)
+        gains = np.where(deltas > 0, deltas, 0)
+        losses = np.where(deltas < 0, -deltas, 0)
+        
+        avg_gain = np.mean(gains)
+        avg_loss = np.mean(losses)
+        
+        if avg_loss == 0:
+            rsi_values.append(100.0)
+        else:
+            rs = avg_gain / avg_loss
+            rsi_values.append(round(100 - (100 / (1 + rs)), 2))
     
-    if avg_loss == 0:
-        return 100.0
-    
-    rs = avg_gain / avg_loss
-    rsi = 100 - (100 / (1 + rs))
-    return round(rsi, 2)
+    return rsi_values
 
 
-def calculate_ema(prices: List[float], period: int) -> float:
-    """Calculate Exponential Moving Average"""
+def calculate_ema_series(prices: List[float], period: int) -> List[float]:
+    """Calculate EMA for all prices"""
     if len(prices) < period:
-        return prices[-1] if prices else 0
+        return prices[:]
     
     multiplier = 2 / (period + 1)
-    ema = prices[0]
+    ema_values = [np.mean(prices[:period])]
     
-    for price in prices[1:]:
-        ema = (price - ema) * multiplier + ema
+    for i in range(period, len(prices)):
+        ema = (prices[i] - ema_values[-1]) * multiplier + ema_values[-1]
+        ema_values.append(ema)
     
-    return round(ema, 4)
+    # Pad beginning with first EMA value
+    return [ema_values[0]] * (period - 1) + ema_values
 
 
-def calculate_sma(prices: List[float], period: int) -> float:
-    """Calculate Simple Moving Average"""
+def calculate_sma_series(prices: List[float], period: int) -> List[float]:
+    """Calculate SMA for all prices"""
     if len(prices) < period:
-        return np.mean(prices) if prices else 0
-    return round(np.mean(prices[-period:]), 4)
+        return [np.mean(prices)] * len(prices)
+    
+    sma_values = []
+    for i in range(len(prices)):
+        if i < period - 1:
+            sma_values.append(np.mean(prices[:i+1]))
+        else:
+            sma_values.append(np.mean(prices[i-period+1:i+1]))
+    
+    return sma_values
 
 
-def calculate_macd(prices: List[float]) -> tuple:
-    """Calculate MACD, Signal Line, and Histogram"""
-    ema_12 = calculate_ema(prices, 12)
-    ema_26 = calculate_ema(prices, 26)
-    macd = ema_12 - ema_26
+def calculate_macd_series(prices: List[float]) -> tuple:
+    """Calculate MACD, Signal Line, and Histogram for all prices"""
+    ema_12 = calculate_ema_series(prices, 12)
+    ema_26 = calculate_ema_series(prices, 26)
     
-    # Calculate signal line (9-period EMA of MACD)
-    # For simplicity, we'll use the current MACD as approximation
-    macd_values = []
-    for i in range(26, len(prices)):
-        e12 = calculate_ema(prices[:i+1], 12)
-        e26 = calculate_ema(prices[:i+1], 26)
-        macd_values.append(e12 - e26)
+    macd_line = [e12 - e26 for e12, e26 in zip(ema_12, ema_26)]
+    signal_line = calculate_ema_series(macd_line, 9)
+    histogram = [m - s for m, s in zip(macd_line, signal_line)]
     
-    signal_line = calculate_ema(macd_values, 9) if len(macd_values) >= 9 else macd
-    histogram = macd - signal_line
+    return macd_line, signal_line, histogram
+
+
+def calculate_bollinger_bands(prices: List[float], period: int = 20, std_dev: float = 2) -> tuple:
+    """Calculate Bollinger Bands"""
+    sma = calculate_sma_series(prices, period)
+    upper = []
+    lower = []
     
-    return round(macd, 4), round(signal_line, 4), round(histogram, 4)
+    for i in range(len(prices)):
+        if i < period - 1:
+            std = np.std(prices[:i+1]) if i > 0 else 0
+        else:
+            std = np.std(prices[i-period+1:i+1])
+        
+        upper.append(sma[i] + std_dev * std)
+        lower.append(sma[i] - std_dev * std)
+    
+    return upper, sma, lower
+
+
+def calculate_atr(highs: List[float], lows: List[float], closes: List[float], period: int = 14) -> List[float]:
+    """Calculate Average True Range"""
+    if len(highs) < 2:
+        return [0.0] * len(highs)
+    
+    tr_values = [highs[0] - lows[0]]
+    
+    for i in range(1, len(highs)):
+        tr = max(
+            highs[i] - lows[i],
+            abs(highs[i] - closes[i-1]),
+            abs(lows[i] - closes[i-1])
+        )
+        tr_values.append(tr)
+    
+    atr_values = calculate_sma_series(tr_values, period)
+    return atr_values
+
+
+def calculate_single_rsi(prices: List[float], period: int = 14) -> float:
+    """Calculate RSI for latest price"""
+    rsi_series = calculate_rsi(prices, period)
+    return rsi_series[-1] if rsi_series else 50.0
+
+
+def calculate_single_ema(prices: List[float], period: int) -> float:
+    """Calculate EMA for latest price"""
+    ema_series = calculate_ema_series(prices, period)
+    return round(ema_series[-1], 5) if ema_series else prices[-1]
+
+
+def calculate_single_sma(prices: List[float], period: int) -> float:
+    """Calculate SMA for latest price"""
+    if len(prices) < period:
+        return round(np.mean(prices), 5) if prices else 0
+    return round(np.mean(prices[-period:]), 5)
+
+
+def calculate_single_macd(prices: List[float]) -> tuple:
+    """Calculate MACD for latest price"""
+    macd_line, signal_line, histogram = calculate_macd_series(prices)
+    return (
+        round(macd_line[-1], 5) if macd_line else 0,
+        round(signal_line[-1], 5) if signal_line else 0,
+        round(histogram[-1], 5) if histogram else 0
+    )
 
 
 def calculate_noise_metrics(prices: List[float]) -> dict:
@@ -227,19 +355,15 @@ def calculate_noise_metrics(prices: List[float]) -> dict:
             "price_deviation": 0
         }
     
-    # Calculate smoothed price using SMA
-    smoothed = calculate_sma(prices, 20)
+    smoothed = calculate_single_sma(prices, 20)
     current_price = prices[-1]
     
-    # Calculate volatility (standard deviation)
     volatility = np.std(prices[-20:]) / np.mean(prices[-20:]) * 100
     
-    # Calculate noise level based on price deviations from SMA
     deviations = [abs(p - smoothed) for p in prices[-20:]]
     avg_deviation = np.mean(deviations)
-    noise_level = min(100, (avg_deviation / current_price) * 1000)
+    noise_level = min(100, (avg_deviation / current_price) * 10000)  # Adjusted for forex
     
-    # Signal to noise ratio
     price_change = abs(prices[-1] - prices[0]) if len(prices) > 1 else 0
     noise = np.std(np.diff(prices)) if len(prices) > 1 else 1
     snr = price_change / noise if noise > 0 else 1
@@ -249,15 +373,15 @@ def calculate_noise_metrics(prices: List[float]) -> dict:
     return {
         "noise_level": round(noise_level, 2),
         "signal_to_noise": round(snr, 2),
-        "volatility": round(volatility, 2),
-        "smoothed_price": round(smoothed, 4),
-        "price_deviation": round(price_deviation, 2)
+        "volatility": round(volatility, 4),
+        "smoothed_price": round(smoothed, 5),
+        "price_deviation": round(price_deviation, 4)
     }
 
 
 def calculate_volume_ratio(volumes: List[float], period: int = 20) -> float:
     """Calculate current volume vs average volume ratio"""
-    if len(volumes) < period:
+    if not volumes or len(volumes) < period:
         return 1.0
     
     avg_volume = np.mean(volumes[-period:-1]) if len(volumes) > 1 else volumes[-1]
@@ -275,13 +399,19 @@ def analyze_signal(signal_type: str, entry_price: float, price_history: List[Pri
     lows = [p.low for p in price_history]
     
     # Technical Indicators
-    rsi = calculate_rsi(closes)
-    macd, macd_signal, macd_histogram = calculate_macd(closes)
-    volume_ratio = calculate_volume_ratio(volumes)
-    sma_20 = calculate_sma(closes, 20)
-    sma_50 = calculate_sma(closes, 50)
-    ema_12 = calculate_ema(closes, 12)
-    ema_26 = calculate_ema(closes, 26)
+    rsi = calculate_single_rsi(closes)
+    macd, macd_signal, macd_histogram = calculate_single_macd(closes)
+    volume_ratio = calculate_volume_ratio(volumes) if any(v > 0 for v in volumes) else 1.0
+    sma_20 = calculate_single_sma(closes, 20)
+    sma_50 = calculate_single_sma(closes, 50)
+    ema_12 = calculate_single_ema(closes, 12)
+    ema_26 = calculate_single_ema(closes, 26)
+    
+    # Bollinger Bands
+    bb_upper, bb_middle, bb_lower = calculate_bollinger_bands(closes)
+    
+    # ATR
+    atr_values = calculate_atr(highs, lows, closes)
     
     # RSI Signal
     if rsi < 30:
@@ -328,7 +458,11 @@ def analyze_signal(signal_type: str, entry_price: float, price_history: List[Pri
         sma_50=sma_50,
         ema_12=ema_12,
         ema_26=ema_26,
-        trend=trend
+        trend=trend,
+        bollinger_upper=round(bb_upper[-1], 5) if bb_upper else None,
+        bollinger_lower=round(bb_lower[-1], 5) if bb_lower else None,
+        bollinger_middle=round(bb_middle[-1], 5) if bb_middle else None,
+        atr=round(atr_values[-1], 5) if atr_values else None
     )
     
     # Noise Analysis
@@ -376,22 +510,22 @@ def calculate_signal_strength(signal_type: str, tech: TechnicalIndicators, noise
     # RSI Score (0-25)
     if is_buy:
         if tech.rsi < 30:
-            rsi_score = 25  # Oversold - good for buy
+            rsi_score = 25
         elif tech.rsi < 50:
             rsi_score = 20
         elif tech.rsi < 70:
             rsi_score = 10
         else:
-            rsi_score = 0  # Overbought - bad for buy
+            rsi_score = 0
     else:
         if tech.rsi > 70:
-            rsi_score = 25  # Overbought - good for sell
+            rsi_score = 25
         elif tech.rsi > 50:
             rsi_score = 20
         elif tech.rsi > 30:
             rsi_score = 10
         else:
-            rsi_score = 0  # Oversold - bad for sell
+            rsi_score = 0
     
     # MACD Score (0-25)
     if is_buy:
@@ -411,11 +545,11 @@ def calculate_signal_strength(signal_type: str, tech: TechnicalIndicators, noise
     
     # Volume Score (0-20)
     if tech.volume_signal == "high":
-        volume_score = 20  # High volume confirms moves
+        volume_score = 20
     elif tech.volume_signal == "normal":
         volume_score = 15
     else:
-        volume_score = 5  # Low volume is weak
+        volume_score = 5
     
     # Trend Score (0-20)
     if is_buy:
@@ -441,10 +575,8 @@ def calculate_signal_strength(signal_type: str, tech: TechnicalIndicators, noise
     else:
         noise_score = 2
     
-    # Calculate overall score
     overall_score = rsi_score + macd_score + volume_score + trend_score + noise_score
     
-    # Determine confidence level
     if overall_score >= 80:
         confidence = "very_high"
     elif overall_score >= 60:
@@ -454,7 +586,6 @@ def calculate_signal_strength(signal_type: str, tech: TechnicalIndicators, noise
     else:
         confidence = "low"
     
-    # Determine recommendation
     if is_buy:
         if overall_score >= 75:
             recommendation = "strong_buy"
@@ -538,7 +669,13 @@ def validate_signal(signal_type: str, tech: TechnicalIndicators, noise: NoiseAna
     elif noise.noise_quality == "low":
         confirmations.append("Low noise - clean price action")
     
-    # Calculate validation score
+    # Bollinger Band check
+    if tech.bollinger_upper and tech.bollinger_lower:
+        if is_buy and noise.smoothed_price <= tech.bollinger_lower:
+            confirmations.append("Price near lower Bollinger Band - potential bounce")
+        elif not is_buy and noise.smoothed_price >= tech.bollinger_upper:
+            confirmations.append("Price near upper Bollinger Band - potential reversal")
+    
     base_score = 50
     validation_score = base_score + (len(confirmations) * 10) - (len(warnings) * 5) - (len(conflicts) * 15)
     validation_score = max(0, min(100, validation_score))
@@ -554,16 +691,417 @@ def validate_signal(signal_type: str, tech: TechnicalIndicators, noise: NoiseAna
     )
 
 
+# ============= Alpha Vantage API Functions =============
+
+async def fetch_forex_intraday(from_symbol: str, to_symbol: str, interval: str = "60min") -> List[ForexCandle]:
+    """Fetch intraday forex data from Alpha Vantage"""
+    
+    interval_map = {
+        "1m": "1min",
+        "5m": "5min",
+        "15m": "15min",
+        "30m": "30min",
+        "1h": "60min",
+    }
+    
+    av_interval = interval_map.get(interval, "60min")
+    
+    params = {
+        "function": "FX_INTRADAY",
+        "from_symbol": from_symbol,
+        "to_symbol": to_symbol,
+        "interval": av_interval,
+        "outputsize": "full",
+        "apikey": ALPHA_VANTAGE_API_KEY
+    }
+    
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(ALPHA_VANTAGE_BASE_URL, params=params, timeout=30)
+            data = response.json()
+            
+            if "Error Message" in data:
+                logger.error(f"Alpha Vantage error: {data['Error Message']}")
+                return []
+            
+            if "Note" in data:
+                logger.warning(f"Alpha Vantage rate limit: {data['Note']}")
+                return []
+            
+            time_series_key = f"Time Series FX (Intraday)"
+            if time_series_key not in data:
+                # Try alternative key format
+                for key in data.keys():
+                    if "Time Series" in key:
+                        time_series_key = key
+                        break
+                else:
+                    logger.error(f"No time series data found. Keys: {data.keys()}")
+                    return []
+            
+            time_series = data[time_series_key]
+            candles = []
+            
+            for timestamp_str, ohlc in sorted(time_series.items()):
+                try:
+                    dt = datetime.strptime(timestamp_str, "%Y-%m-%d %H:%M:%S")
+                    unix_time = int(dt.timestamp())
+                    
+                    candles.append(ForexCandle(
+                        time=unix_time,
+                        open=float(ohlc["1. open"]),
+                        high=float(ohlc["2. high"]),
+                        low=float(ohlc["3. low"]),
+                        close=float(ohlc["4. close"]),
+                        volume=0
+                    ))
+                except Exception as e:
+                    logger.error(f"Error parsing candle: {e}")
+                    continue
+            
+            return candles
+            
+    except Exception as e:
+        logger.error(f"Error fetching forex data: {e}")
+        return []
+
+
+async def fetch_forex_daily(from_symbol: str, to_symbol: str) -> List[ForexCandle]:
+    """Fetch daily forex data from Alpha Vantage"""
+    
+    params = {
+        "function": "FX_DAILY",
+        "from_symbol": from_symbol,
+        "to_symbol": to_symbol,
+        "outputsize": "full",
+        "apikey": ALPHA_VANTAGE_API_KEY
+    }
+    
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(ALPHA_VANTAGE_BASE_URL, params=params, timeout=30)
+            data = response.json()
+            
+            if "Error Message" in data or "Note" in data:
+                return []
+            
+            time_series_key = "Time Series FX (Daily)"
+            if time_series_key not in data:
+                return []
+            
+            time_series = data[time_series_key]
+            candles = []
+            
+            for date_str, ohlc in sorted(time_series.items()):
+                try:
+                    dt = datetime.strptime(date_str, "%Y-%m-%d")
+                    unix_time = int(dt.timestamp())
+                    
+                    candles.append(ForexCandle(
+                        time=unix_time,
+                        open=float(ohlc["1. open"]),
+                        high=float(ohlc["2. high"]),
+                        low=float(ohlc["3. low"]),
+                        close=float(ohlc["4. close"]),
+                        volume=0
+                    ))
+                except Exception as e:
+                    continue
+            
+            return candles[-500:]  # Last 500 days
+            
+    except Exception as e:
+        logger.error(f"Error fetching daily forex data: {e}")
+        return []
+
+
+async def get_realtime_rate(from_symbol: str, to_symbol: str) -> Optional[dict]:
+    """Get real-time exchange rate"""
+    
+    params = {
+        "function": "CURRENCY_EXCHANGE_RATE",
+        "from_currency": from_symbol,
+        "to_currency": to_symbol,
+        "apikey": ALPHA_VANTAGE_API_KEY
+    }
+    
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(ALPHA_VANTAGE_BASE_URL, params=params, timeout=15)
+            data = response.json()
+            
+            if "Realtime Currency Exchange Rate" in data:
+                rate_data = data["Realtime Currency Exchange Rate"]
+                return {
+                    "from": rate_data.get("1. From_Currency Code"),
+                    "to": rate_data.get("3. To_Currency Code"),
+                    "rate": float(rate_data.get("5. Exchange Rate", 0)),
+                    "bid": float(rate_data.get("8. Bid Price", 0)),
+                    "ask": float(rate_data.get("9. Ask Price", 0)),
+                    "timestamp": rate_data.get("6. Last Refreshed")
+                }
+            
+            return None
+            
+    except Exception as e:
+        logger.error(f"Error fetching realtime rate: {e}")
+        return None
+
+
+def generate_demo_candles(base_price: float, count: int = 200, interval_minutes: int = 60) -> List[ForexCandle]:
+    """Generate demo candles when API limit is reached"""
+    candles = []
+    price = base_price
+    now = datetime.now(timezone.utc)
+    
+    for i in range(count, 0, -1):
+        timestamp = now - timedelta(minutes=i * interval_minutes)
+        unix_time = int(timestamp.timestamp())
+        
+        # Random walk with some trend
+        change = (np.random.random() - 0.48) * (base_price * 0.002)
+        price = max(price + change, base_price * 0.8)
+        price = min(price, base_price * 1.2)
+        
+        high = price * (1 + np.random.random() * 0.001)
+        low = price * (1 - np.random.random() * 0.001)
+        open_p = low + np.random.random() * (high - low)
+        close = low + np.random.random() * (high - low)
+        
+        candles.append(ForexCandle(
+            time=unix_time,
+            open=round(open_p, 5),
+            high=round(high, 5),
+            low=round(low, 5),
+            close=round(close, 5),
+            volume=0
+        ))
+    
+    return candles
+
+
 # ============= API Routes =============
 
 @api_router.get("/")
 async def root():
-    return {"message": "Trading Signal Quality API"}
+    return {"message": "Forex Trading Signal Quality API"}
+
+
+@api_router.get("/forex/pairs")
+async def get_forex_pairs():
+    """Get available forex pairs"""
+    return {"pairs": FOREX_PAIRS}
+
+
+@api_router.get("/forex/rate/{from_symbol}/{to_symbol}")
+async def get_exchange_rate(from_symbol: str, to_symbol: str):
+    """Get real-time exchange rate"""
+    rate = await get_realtime_rate(from_symbol.upper(), to_symbol.upper())
+    if rate:
+        return rate
+    
+    # Return demo rate if API fails
+    demo_rates = {
+        "EUR/USD": 1.0850,
+        "GBP/USD": 1.2650,
+        "USD/JPY": 149.50,
+        "USD/CHF": 0.8850,
+        "AUD/USD": 0.6550,
+        "USD/CAD": 1.3450,
+    }
+    
+    pair = f"{from_symbol}/{to_symbol}".upper()
+    base_rate = demo_rates.get(pair, 1.0)
+    
+    return {
+        "from": from_symbol.upper(),
+        "to": to_symbol.upper(),
+        "rate": base_rate + (np.random.random() - 0.5) * 0.001,
+        "bid": base_rate - 0.0002,
+        "ask": base_rate + 0.0002,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "demo": True
+    }
+
+
+@api_router.get("/forex/candles/{from_symbol}/{to_symbol}")
+async def get_forex_candles(
+    from_symbol: str,
+    to_symbol: str,
+    interval: str = "1h",
+    include_indicators: bool = True,
+    include_signals: bool = True
+):
+    """Get forex candles with technical indicators and signals"""
+    
+    from_sym = from_symbol.upper()
+    to_sym = to_symbol.upper()
+    
+    # Fetch candles based on interval
+    if interval in ["1d", "1D", "D"]:
+        candles = await fetch_forex_daily(from_sym, to_sym)
+    else:
+        candles = await fetch_forex_intraday(from_sym, to_sym, interval)
+    
+    # If no candles, generate demo data
+    demo_mode = False
+    if not candles:
+        demo_mode = True
+        demo_rates = {
+            "EUR": {"USD": 1.0850},
+            "GBP": {"USD": 1.2650},
+            "USD": {"JPY": 149.50, "CHF": 0.8850, "CAD": 1.3450},
+            "AUD": {"USD": 0.6550},
+            "NZD": {"USD": 0.6150},
+        }
+        
+        base_price = demo_rates.get(from_sym, {}).get(to_sym, 1.0)
+        
+        interval_minutes = {
+            "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440
+        }.get(interval, 60)
+        
+        candles = generate_demo_candles(base_price, 200, interval_minutes)
+    
+    if not candles:
+        raise HTTPException(status_code=404, detail="No data available")
+    
+    response_data = {
+        "symbol": f"{from_sym}/{to_sym}",
+        "timeframe": interval,
+        "candles": [c.model_dump() for c in candles],
+        "demo_mode": demo_mode,
+        "indicators": {},
+        "signals": [],
+        "current_analysis": None
+    }
+    
+    if include_indicators and len(candles) >= 26:
+        closes = [c.close for c in candles]
+        highs = [c.high for c in candles]
+        lows = [c.low for c in candles]
+        times = [c.time for c in candles]
+        
+        # Calculate indicators
+        rsi_values = calculate_rsi(closes)
+        macd_line, signal_line, histogram = calculate_macd_series(closes)
+        sma_20 = calculate_sma_series(closes, 20)
+        sma_50 = calculate_sma_series(closes, 50)
+        ema_12 = calculate_ema_series(closes, 12)
+        ema_26 = calculate_ema_series(closes, 26)
+        bb_upper, bb_middle, bb_lower = calculate_bollinger_bands(closes)
+        atr_values = calculate_atr(highs, lows, closes)
+        
+        response_data["indicators"] = {
+            "rsi": [{"time": t, "value": round(v, 2)} for t, v in zip(times, rsi_values)],
+            "macd": [{"time": t, "macd": round(m, 5), "signal": round(s, 5), "histogram": round(h, 5)} 
+                     for t, m, s, h in zip(times, macd_line, signal_line, histogram)],
+            "sma_20": [{"time": t, "value": round(v, 5)} for t, v in zip(times, sma_20)],
+            "sma_50": [{"time": t, "value": round(v, 5)} for t, v in zip(times, sma_50)],
+            "ema_12": [{"time": t, "value": round(v, 5)} for t, v in zip(times, ema_12)],
+            "ema_26": [{"time": t, "value": round(v, 5)} for t, v in zip(times, ema_26)],
+            "bollinger": [{"time": t, "upper": round(u, 5), "middle": round(m, 5), "lower": round(l, 5)} 
+                          for t, u, m, l in zip(times, bb_upper, bb_middle, bb_lower)],
+            "atr": [{"time": t, "value": round(v, 5)} for t, v in zip(times, atr_values)]
+        }
+        
+        # Current analysis
+        price_history = [PriceData(open=c.open, high=c.high, low=c.low, close=c.close, volume=c.volume) for c in candles]
+        
+        # Determine signal type based on indicators
+        current_rsi = rsi_values[-1]
+        current_macd_hist = histogram[-1]
+        
+        if current_rsi < 40 and current_macd_hist > 0:
+            suggested_signal = "buy"
+        elif current_rsi > 60 and current_macd_hist < 0:
+            suggested_signal = "sell"
+        else:
+            suggested_signal = "buy" if current_macd_hist > 0 else "sell"
+        
+        analysis = analyze_signal(suggested_signal, closes[-1], price_history)
+        
+        response_data["current_analysis"] = {
+            "suggested_signal": suggested_signal,
+            "current_price": closes[-1],
+            "technical_indicators": analysis["technical_indicators"].model_dump(),
+            "noise_analysis": analysis["noise_analysis"].model_dump(),
+            "signal_strength": analysis["signal_strength"].model_dump(),
+            "validation": analysis["validation"].model_dump()
+        }
+    
+    if include_signals:
+        # Get stored signals for this pair
+        stored_signals = await db.signals.find(
+            {"symbol": f"{from_sym}/{to_sym}"},
+            {"_id": 0}
+        ).sort("created_at", -1).to_list(50)
+        
+        chart_signals = []
+        for sig in stored_signals:
+            try:
+                created_at = sig.get('created_at')
+                if isinstance(created_at, str):
+                    created_at = datetime.fromisoformat(created_at.replace('Z', '+00:00'))
+                
+                sig_time = int(created_at.timestamp())
+                
+                chart_signals.append({
+                    "time": sig_time,
+                    "position": "belowBar" if sig['signal_type'] == 'buy' else "aboveBar",
+                    "color": "#22c55e" if sig['signal_type'] == 'buy' else "#ef4444",
+                    "shape": "arrowUp" if sig['signal_type'] == 'buy' else "arrowDown",
+                    "text": f"{sig['signal_type'].upper()} ({sig.get('signal_strength', {}).get('overall_score', 0)})",
+                    "size": 2,
+                    "id": sig['id'],
+                    "outcome": sig.get('outcome', 'pending')
+                })
+            except Exception as e:
+                logger.error(f"Error processing signal: {e}")
+                continue
+        
+        response_data["signals"] = chart_signals
+    
+    return response_data
 
 
 @api_router.post("/signals", response_model=Signal)
 async def create_signal(input: SignalCreate):
     """Create and analyze a new trading signal"""
+    
+    # If no price history provided, fetch it
+    if not input.price_history:
+        parts = input.symbol.split('/')
+        if len(parts) == 2:
+            candles = await fetch_forex_intraday(parts[0], parts[1], input.timeframe)
+            if not candles:
+                # Generate demo data
+                demo_rates = {"EUR/USD": 1.0850, "GBP/USD": 1.2650, "USD/JPY": 149.50}
+                base_price = demo_rates.get(input.symbol, input.entry_price)
+                candles = generate_demo_candles(base_price, 100, 60)
+            
+            input.price_history = [
+                PriceData(open=c.open, high=c.high, low=c.low, close=c.close, volume=c.volume)
+                for c in candles
+            ]
+    
+    if not input.price_history or len(input.price_history) < 50:
+        # Generate minimal price history
+        price_history = []
+        price = input.entry_price
+        for _ in range(60):
+            change = (np.random.random() - 0.48) * (input.entry_price * 0.002)
+            price = price + change
+            high = price * (1 + np.random.random() * 0.001)
+            low = price * (1 - np.random.random() * 0.001)
+            price_history.append(PriceData(
+                open=low + np.random.random() * (high - low),
+                high=high,
+                low=low,
+                close=low + np.random.random() * (high - low),
+                volume=0
+            ))
+        input.price_history = price_history
     
     # Perform comprehensive analysis
     analysis = analyze_signal(
@@ -571,6 +1109,9 @@ async def create_signal(input: SignalCreate):
         input.entry_price,
         input.price_history
     )
+    
+    # Calculate pips for target and stop loss
+    pip_value = 0.0001 if 'JPY' not in input.symbol else 0.01
     
     # Create signal with analysis
     signal = Signal(
@@ -596,20 +1137,22 @@ async def create_signal(input: SignalCreate):
 
 
 @api_router.get("/signals", response_model=List[Signal])
-async def get_signals(limit: int = 50, outcome: Optional[str] = None):
+async def get_signals(limit: int = 50, outcome: Optional[str] = None, symbol: Optional[str] = None):
     """Get all signals with optional filtering"""
     
     query = {}
     if outcome:
         query["outcome"] = outcome
+    if symbol:
+        query["symbol"] = symbol
     
     signals = await db.signals.find(query, {"_id": 0}).sort("created_at", -1).to_list(limit)
     
     for signal in signals:
         if isinstance(signal.get('created_at'), str):
-            signal['created_at'] = datetime.fromisoformat(signal['created_at'])
+            signal['created_at'] = datetime.fromisoformat(signal['created_at'].replace('Z', '+00:00'))
         if signal.get('validated_at') and isinstance(signal['validated_at'], str):
-            signal['validated_at'] = datetime.fromisoformat(signal['validated_at'])
+            signal['validated_at'] = datetime.fromisoformat(signal['validated_at'].replace('Z', '+00:00'))
     
     return signals
 
@@ -624,9 +1167,9 @@ async def get_signal(signal_id: str):
         raise HTTPException(status_code=404, detail="Signal not found")
     
     if isinstance(signal.get('created_at'), str):
-        signal['created_at'] = datetime.fromisoformat(signal['created_at'])
+        signal['created_at'] = datetime.fromisoformat(signal['created_at'].replace('Z', '+00:00'))
     if signal.get('validated_at') and isinstance(signal['validated_at'], str):
-        signal['validated_at'] = datetime.fromisoformat(signal['validated_at'])
+        signal['validated_at'] = datetime.fromisoformat(signal['validated_at'].replace('Z', '+00:00'))
     
     return signal
 
@@ -640,20 +1183,27 @@ async def validate_signal_outcome(signal_id: str, outcome: SignalOutcome):
     if not signal:
         raise HTTPException(status_code=404, detail="Signal not found")
     
-    # Calculate profit/loss percentage
     entry_price = signal['entry_price']
     exit_price = outcome.actual_exit_price
     
+    # Calculate profit/loss
     if signal['signal_type'] == 'buy':
         profit_loss = ((exit_price - entry_price) / entry_price) * 100
     else:
         profit_loss = ((entry_price - exit_price) / entry_price) * 100
     
-    # Update signal
+    # Calculate pips
+    pip_value = 0.0001 if 'JPY' not in signal['symbol'] else 0.01
+    if signal['signal_type'] == 'buy':
+        pips = (exit_price - entry_price) / pip_value
+    else:
+        pips = (entry_price - exit_price) / pip_value
+    
     update_data = {
         "outcome": outcome.outcome,
         "actual_exit_price": outcome.actual_exit_price,
-        "profit_loss_percent": round(profit_loss, 2),
+        "profit_loss_percent": round(profit_loss, 4),
+        "profit_loss_pips": round(pips, 1),
         "validated_at": datetime.now(timezone.utc).isoformat()
     }
     
@@ -662,12 +1212,11 @@ async def validate_signal_outcome(signal_id: str, outcome: SignalOutcome):
         {"$set": update_data}
     )
     
-    # Return updated signal
     updated_signal = await db.signals.find_one({"id": signal_id}, {"_id": 0})
     if isinstance(updated_signal.get('created_at'), str):
-        updated_signal['created_at'] = datetime.fromisoformat(updated_signal['created_at'])
+        updated_signal['created_at'] = datetime.fromisoformat(updated_signal['created_at'].replace('Z', '+00:00'))
     if updated_signal.get('validated_at') and isinstance(updated_signal['validated_at'], str):
-        updated_signal['validated_at'] = datetime.fromisoformat(updated_signal['validated_at'])
+        updated_signal['validated_at'] = datetime.fromisoformat(updated_signal['validated_at'].replace('Z', '+00:00'))
     
     return updated_signal
 
@@ -687,8 +1236,10 @@ async def get_analytics():
             avg_loss_on_losses=0,
             profit_factor=0,
             avg_signal_strength=0,
+            total_pips=0,
             signals_by_confidence={},
             signals_by_outcome={"pending": 0, "win": 0, "loss": 0},
+            signals_by_pair={},
             recent_performance=[]
         )
     
@@ -706,6 +1257,9 @@ async def get_analytics():
     total_loss = sum(abs(s.get('profit_loss_percent', 0)) for s in losses)
     profit_factor = total_profit / total_loss if total_loss > 0 else total_profit if total_profit > 0 else 0
     
+    # Total pips
+    total_pips = sum(s.get('profit_loss_pips', 0) for s in validated_signals)
+    
     # Average signal strength
     strengths = [s.get('signal_strength', {}).get('overall_score', 0) for s in all_signals if s.get('signal_strength')]
     avg_strength = np.mean(strengths) if strengths else 0
@@ -722,7 +1276,22 @@ async def get_analytics():
         outcome = s.get('outcome', 'pending')
         outcome_counts[outcome] = outcome_counts.get(outcome, 0) + 1
     
-    # Recent performance (last 10 validated)
+    # Signals by pair
+    pair_stats = {}
+    for s in all_signals:
+        pair = s.get('symbol', 'Unknown')
+        if pair not in pair_stats:
+            pair_stats[pair] = {"total": 0, "wins": 0, "losses": 0, "pending": 0}
+        pair_stats[pair]["total"] += 1
+        outcome = s.get('outcome', 'pending')
+        if outcome == 'win':
+            pair_stats[pair]["wins"] += 1
+        elif outcome == 'loss':
+            pair_stats[pair]["losses"] += 1
+        else:
+            pair_stats[pair]["pending"] += 1
+    
+    # Recent performance
     recent = sorted(
         [s for s in validated_signals],
         key=lambda x: x.get('validated_at', ''),
@@ -735,6 +1304,7 @@ async def get_analytics():
             "signal_type": s.get('signal_type'),
             "outcome": s.get('outcome'),
             "profit_loss_percent": s.get('profit_loss_percent'),
+            "profit_loss_pips": s.get('profit_loss_pips'),
             "signal_strength": s.get('signal_strength', {}).get('overall_score', 0)
         }
         for s in recent
@@ -744,12 +1314,14 @@ async def get_analytics():
         total_signals=total_signals,
         validated_signals=len(validated_signals),
         win_rate=round(win_rate, 2),
-        avg_profit_on_wins=round(avg_profit, 2),
-        avg_loss_on_losses=round(avg_loss, 2),
+        avg_profit_on_wins=round(avg_profit, 4),
+        avg_loss_on_losses=round(avg_loss, 4),
         profit_factor=round(profit_factor, 2),
         avg_signal_strength=round(avg_strength, 2),
+        total_pips=round(total_pips, 1),
         signals_by_confidence=confidence_counts,
         signals_by_outcome=outcome_counts,
+        signals_by_pair=pair_stats,
         recent_performance=recent_performance
     )
 
