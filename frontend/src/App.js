@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import "@/App.css";
 import axios from "axios";
+import { createChart, ColorType, CrosshairMode } from "lightweight-charts";
 import {
   LineChart,
   Line,
@@ -8,7 +9,6 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
   ResponsiveContainer,
   BarChart,
   Bar,
@@ -17,6 +17,7 @@ import {
   Cell,
   AreaChart,
   Area,
+  ReferenceLine,
 } from "recharts";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -32,44 +33,403 @@ const COLORS = {
   purple: "#8b5cf6",
   pink: "#ec4899",
   cyan: "#06b6d4",
+  background: "#0f1629",
+  cardBg: "#1a1f36",
+  border: "#2d3548",
 };
 
 const PIE_COLORS = [COLORS.success, COLORS.danger, COLORS.warning];
 
-// Generate sample price data for demo
-const generatePriceData = (basePrice, days = 60) => {
-  const data = [];
-  let price = basePrice;
-  const now = new Date();
+const FOREX_PAIRS = [
+  { symbol: "EUR/USD", from: "EUR", to: "USD", name: "Euro / US Dollar" },
+  { symbol: "GBP/USD", from: "GBP", to: "USD", name: "British Pound / US Dollar" },
+  { symbol: "USD/JPY", from: "USD", to: "JPY", name: "US Dollar / Japanese Yen" },
+  { symbol: "USD/CHF", from: "USD", to: "CHF", name: "US Dollar / Swiss Franc" },
+  { symbol: "AUD/USD", from: "AUD", to: "USD", name: "Australian Dollar / US Dollar" },
+  { symbol: "USD/CAD", from: "USD", to: "CAD", name: "US Dollar / Canadian Dollar" },
+  { symbol: "NZD/USD", from: "NZD", to: "USD", name: "New Zealand Dollar / US Dollar" },
+  { symbol: "EUR/GBP", from: "EUR", to: "GBP", name: "Euro / British Pound" },
+];
 
-  for (let i = days; i >= 0; i--) {
-    const date = new Date(now);
-    date.setDate(date.getDate() - i);
+const TIMEFRAMES = [
+  { value: "1m", label: "1M" },
+  { value: "5m", label: "5M" },
+  { value: "15m", label: "15M" },
+  { value: "1h", label: "1H" },
+  { value: "4h", label: "4H" },
+  { value: "1d", label: "1D" },
+];
 
-    const change = (Math.random() - 0.48) * (basePrice * 0.03);
-    price = Math.max(price + change, basePrice * 0.5);
+// TradingView-style Chart Component
+const TradingChart = ({ symbol, timeframe, onPriceUpdate }) => {
+  const chartContainerRef = useRef(null);
+  const chartRef = useRef(null);
+  const candleSeriesRef = useRef(null);
+  const volumeSeriesRef = useRef(null);
+  const sma20Ref = useRef(null);
+  const sma50Ref = useRef(null);
+  const bbUpperRef = useRef(null);
+  const bbLowerRef = useRef(null);
+  
+  const [chartData, setChartData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [showIndicators, setShowIndicators] = useState({
+    sma20: true,
+    sma50: true,
+    bollinger: false,
+  });
 
-    const high = price * (1 + Math.random() * 0.02);
-    const low = price * (1 - Math.random() * 0.02);
-    const open = low + Math.random() * (high - low);
-    const close = low + Math.random() * (high - low);
-    const volume = Math.floor(1000000 + Math.random() * 5000000);
+  const fetchChartData = useCallback(async () => {
+    if (!symbol) return;
+    
+    setLoading(true);
+    setError(null);
+    
+    try {
+      const [from, to] = symbol.split("/");
+      const response = await axios.get(
+        `${API}/forex/candles/${from}/${to}?interval=${timeframe}&include_indicators=true&include_signals=true`
+      );
+      setChartData(response.data);
+      
+      if (response.data.candles && response.data.candles.length > 0) {
+        const lastCandle = response.data.candles[response.data.candles.length - 1];
+        onPriceUpdate && onPriceUpdate(lastCandle.close);
+      }
+    } catch (err) {
+      console.error("Error fetching chart data:", err);
+      setError("Failed to load chart data");
+    } finally {
+      setLoading(false);
+    }
+  }, [symbol, timeframe, onPriceUpdate]);
 
-    data.push({
-      open: parseFloat(open.toFixed(2)),
-      high: parseFloat(high.toFixed(2)),
-      low: parseFloat(low.toFixed(2)),
-      close: parseFloat(close.toFixed(2)),
-      volume,
-      timestamp: date.toISOString(),
+  useEffect(() => {
+    fetchChartData();
+    const interval = setInterval(fetchChartData, 60000); // Refresh every minute
+    return () => clearInterval(interval);
+  }, [fetchChartData]);
+
+  useEffect(() => {
+    if (!chartContainerRef.current || !chartData?.candles) return;
+
+    // Clear existing chart
+    if (chartRef.current) {
+      chartRef.current.remove();
+    }
+
+    // Create chart
+    const chart = createChart(chartContainerRef.current, {
+      layout: {
+        background: { type: ColorType.Solid, color: COLORS.background },
+        textColor: "#d1d5db",
+      },
+      grid: {
+        vertLines: { color: "#1f2937" },
+        horzLines: { color: "#1f2937" },
+      },
+      crosshair: {
+        mode: CrosshairMode.Normal,
+        vertLine: {
+          color: "#6366f1",
+          labelBackgroundColor: "#6366f1",
+        },
+        horzLine: {
+          color: "#6366f1",
+          labelBackgroundColor: "#6366f1",
+        },
+      },
+      rightPriceScale: {
+        borderColor: "#2d3548",
+        scaleMargins: {
+          top: 0.1,
+          bottom: 0.2,
+        },
+      },
+      timeScale: {
+        borderColor: "#2d3548",
+        timeVisible: true,
+        secondsVisible: false,
+      },
+      width: chartContainerRef.current.clientWidth,
+      height: 500,
     });
+
+    chartRef.current = chart;
+
+    // Candlestick series
+    const candleSeries = chart.addCandlestickSeries({
+      upColor: COLORS.success,
+      downColor: COLORS.danger,
+      borderUpColor: COLORS.success,
+      borderDownColor: COLORS.danger,
+      wickUpColor: COLORS.success,
+      wickDownColor: COLORS.danger,
+    });
+    candleSeriesRef.current = candleSeries;
+
+    // Set candle data
+    const candleData = chartData.candles.map((c) => ({
+      time: c.time,
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close,
+    }));
+    candleSeries.setData(candleData);
+
+    // Add SMA 20
+    if (showIndicators.sma20 && chartData.indicators?.sma_20) {
+      const sma20Series = chart.addLineSeries({
+        color: "#3b82f6",
+        lineWidth: 1,
+        title: "SMA 20",
+      });
+      sma20Ref.current = sma20Series;
+      sma20Series.setData(
+        chartData.indicators.sma_20.map((d) => ({ time: d.time, value: d.value }))
+      );
+    }
+
+    // Add SMA 50
+    if (showIndicators.sma50 && chartData.indicators?.sma_50) {
+      const sma50Series = chart.addLineSeries({
+        color: "#f59e0b",
+        lineWidth: 1,
+        title: "SMA 50",
+      });
+      sma50Ref.current = sma50Series;
+      sma50Series.setData(
+        chartData.indicators.sma_50.map((d) => ({ time: d.time, value: d.value }))
+      );
+    }
+
+    // Add Bollinger Bands
+    if (showIndicators.bollinger && chartData.indicators?.bollinger) {
+      const bbUpper = chart.addLineSeries({
+        color: "#8b5cf6",
+        lineWidth: 1,
+        lineStyle: 2,
+        title: "BB Upper",
+      });
+      bbUpperRef.current = bbUpper;
+      bbUpper.setData(
+        chartData.indicators.bollinger.map((d) => ({ time: d.time, value: d.upper }))
+      );
+
+      const bbLower = chart.addLineSeries({
+        color: "#8b5cf6",
+        lineWidth: 1,
+        lineStyle: 2,
+        title: "BB Lower",
+      });
+      bbLowerRef.current = bbLower;
+      bbLower.setData(
+        chartData.indicators.bollinger.map((d) => ({ time: d.time, value: d.lower }))
+      );
+    }
+
+    // Add signal markers
+    if (chartData.signals && chartData.signals.length > 0) {
+      const markers = chartData.signals.map((sig) => ({
+        time: sig.time,
+        position: sig.position,
+        color: sig.color,
+        shape: sig.shape,
+        text: sig.text,
+        size: sig.size,
+      }));
+      candleSeries.setMarkers(markers);
+    }
+
+    // Fit content
+    chart.timeScale().fitContent();
+
+    // Handle resize
+    const handleResize = () => {
+      if (chartContainerRef.current) {
+        chart.applyOptions({ width: chartContainerRef.current.clientWidth });
+      }
+    };
+
+    window.addEventListener("resize", handleResize);
+
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      chart.remove();
+    };
+  }, [chartData, showIndicators]);
+
+  const toggleIndicator = (indicator) => {
+    setShowIndicators((prev) => ({ ...prev, [indicator]: !prev[indicator] }));
+  };
+
+  if (loading && !chartData) {
+    return (
+      <div className="h-[500px] flex items-center justify-center bg-gray-900 rounded-xl">
+        <div className="flex flex-col items-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-500"></div>
+          <p className="text-gray-400 mt-4">Loading chart data...</p>
+        </div>
+      </div>
+    );
   }
 
-  return data;
+  if (error) {
+    return (
+      <div className="h-[500px] flex items-center justify-center bg-gray-900 rounded-xl">
+        <div className="text-center">
+          <p className="text-red-400 mb-4">{error}</p>
+          <button
+            onClick={fetchChartData}
+            className="px-4 py-2 bg-indigo-600 rounded-lg hover:bg-indigo-500"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative" data-testid="trading-chart">
+      {/* Indicator toggles */}
+      <div className="absolute top-2 left-2 z-10 flex gap-2">
+        <button
+          onClick={() => toggleIndicator("sma20")}
+          className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
+            showIndicators.sma20
+              ? "bg-blue-500/30 text-blue-400 border border-blue-500"
+              : "bg-gray-700/50 text-gray-400 border border-gray-600"
+          }`}
+        >
+          SMA 20
+        </button>
+        <button
+          onClick={() => toggleIndicator("sma50")}
+          className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
+            showIndicators.sma50
+              ? "bg-yellow-500/30 text-yellow-400 border border-yellow-500"
+              : "bg-gray-700/50 text-gray-400 border border-gray-600"
+          }`}
+        >
+          SMA 50
+        </button>
+        <button
+          onClick={() => toggleIndicator("bollinger")}
+          className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
+            showIndicators.bollinger
+              ? "bg-purple-500/30 text-purple-400 border border-purple-500"
+              : "bg-gray-700/50 text-gray-400 border border-gray-600"
+          }`}
+        >
+          Bollinger
+        </button>
+        {chartData?.demo_mode && (
+          <span className="px-2 py-1 rounded text-xs font-medium bg-orange-500/30 text-orange-400 border border-orange-500">
+            DEMO DATA
+          </span>
+        )}
+      </div>
+      
+      {/* Refresh indicator */}
+      {loading && chartData && (
+        <div className="absolute top-2 right-2 z-10">
+          <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-indigo-500"></div>
+        </div>
+      )}
+      
+      <div ref={chartContainerRef} className="rounded-xl overflow-hidden" />
+    </div>
+  );
 };
 
-// Signal Strength Gauge Component
-const SignalStrengthGauge = ({ score, confidence }) => {
+// RSI Chart Component
+const RSIChart = ({ data }) => {
+  if (!data || data.length === 0) return null;
+
+  const formattedData = data.slice(-100).map((d) => ({
+    time: new Date(d.time * 1000).toLocaleTimeString(),
+    value: d.value,
+  }));
+
+  return (
+    <div className="bg-gray-800/30 rounded-xl p-4 border border-gray-700" data-testid="rsi-chart">
+      <h3 className="text-sm font-bold mb-2 text-gray-400">RSI (14)</h3>
+      <ResponsiveContainer width="100%" height={120}>
+        <AreaChart data={formattedData}>
+          <defs>
+            <linearGradient id="rsiGradient" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor={COLORS.primary} stopOpacity={0.3} />
+              <stop offset="95%" stopColor={COLORS.primary} stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
+          <XAxis dataKey="time" stroke="#6b7280" tick={{ fontSize: 10 }} />
+          <YAxis domain={[0, 100]} stroke="#6b7280" tick={{ fontSize: 10 }} />
+          <ReferenceLine y={70} stroke="#ef4444" strokeDasharray="3 3" />
+          <ReferenceLine y={30} stroke="#22c55e" strokeDasharray="3 3" />
+          <Area
+            type="monotone"
+            dataKey="value"
+            stroke={COLORS.primary}
+            fill="url(#rsiGradient)"
+          />
+          <Tooltip
+            contentStyle={{
+              backgroundColor: "#1f2937",
+              border: "1px solid #374151",
+              borderRadius: "8px",
+            }}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+};
+
+// MACD Chart Component
+const MACDChart = ({ data }) => {
+  if (!data || data.length === 0) return null;
+
+  const formattedData = data.slice(-100).map((d) => ({
+    time: new Date(d.time * 1000).toLocaleTimeString(),
+    macd: d.macd * 10000, // Scale for visibility
+    signal: d.signal * 10000,
+    histogram: d.histogram * 10000,
+  }));
+
+  return (
+    <div className="bg-gray-800/30 rounded-xl p-4 border border-gray-700" data-testid="macd-chart">
+      <h3 className="text-sm font-bold mb-2 text-gray-400">MACD (12, 26, 9)</h3>
+      <ResponsiveContainer width="100%" height={120}>
+        <BarChart data={formattedData}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
+          <XAxis dataKey="time" stroke="#6b7280" tick={{ fontSize: 10 }} />
+          <YAxis stroke="#6b7280" tick={{ fontSize: 10 }} />
+          <Bar
+            dataKey="histogram"
+            fill={COLORS.primary}
+            radius={[2, 2, 0, 0]}
+          />
+          <Line type="monotone" dataKey="macd" stroke={COLORS.info} dot={false} />
+          <Line type="monotone" dataKey="signal" stroke={COLORS.warning} dot={false} />
+          <Tooltip
+            contentStyle={{
+              backgroundColor: "#1f2937",
+              border: "1px solid #374151",
+              borderRadius: "8px",
+            }}
+          />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+};
+
+// Signal Strength Gauge
+const SignalStrengthGauge = ({ score, confidence, recommendation }) => {
   const getColor = () => {
     if (score >= 75) return COLORS.success;
     if (score >= 50) return COLORS.info;
@@ -82,96 +442,154 @@ const SignalStrengthGauge = ({ score, confidence }) => {
 
   return (
     <div className="flex flex-col items-center" data-testid="signal-strength-gauge">
-      <svg width="140" height="140" className="transform -rotate-90">
-        <circle
-          cx="70"
-          cy="70"
-          r="45"
-          fill="none"
-          stroke="#1f2937"
-          strokeWidth="12"
-        />
-        <circle
-          cx="70"
-          cy="70"
-          r="45"
-          fill="none"
-          stroke={getColor()}
-          strokeWidth="12"
-          strokeDasharray={circumference}
-          strokeDashoffset={strokeDashoffset}
-          strokeLinecap="round"
-          className="transition-all duration-1000 ease-out"
-        />
-      </svg>
-      <div className="absolute flex flex-col items-center justify-center" style={{ marginTop: '35px' }}>
-        <span className="text-3xl font-bold text-white" data-testid="strength-score">{Math.round(score)}</span>
-        <span className="text-xs text-gray-400 uppercase" data-testid="confidence-level">{confidence}</span>
+      <div className="relative">
+        <svg width="120" height="120" className="transform -rotate-90">
+          <circle
+            cx="60"
+            cy="60"
+            r="45"
+            fill="none"
+            stroke="#1f2937"
+            strokeWidth="10"
+          />
+          <circle
+            cx="60"
+            cy="60"
+            r="45"
+            fill="none"
+            stroke={getColor()}
+            strokeWidth="10"
+            strokeDasharray={circumference}
+            strokeDashoffset={strokeDashoffset}
+            strokeLinecap="round"
+            className="transition-all duration-1000 ease-out"
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-2xl font-bold text-white">{Math.round(score)}</span>
+          <span className="text-xs text-gray-400">{confidence}</span>
+        </div>
       </div>
-    </div>
-  );
-};
-
-// Technical Indicator Card
-const IndicatorCard = ({ title, value, signal, icon }) => {
-  const getSignalColor = () => {
-    if (signal === "bullish" || signal === "oversold" || signal === "high") return "text-green-400";
-    if (signal === "bearish" || signal === "overbought" || signal === "low") return "text-red-400";
-    return "text-yellow-400";
-  };
-
-  const getSignalBg = () => {
-    if (signal === "bullish" || signal === "oversold" || signal === "high") return "bg-green-500/10";
-    if (signal === "bearish" || signal === "overbought" || signal === "low") return "bg-red-500/10";
-    return "bg-yellow-500/10";
-  };
-
-  return (
-    <div className="bg-gray-800/50 rounded-xl p-4 border border-gray-700" data-testid={`indicator-${title.toLowerCase().replace(/[^a-z]/g, '')}`}>
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-gray-400 text-sm">{title}</span>
-        <span className="text-xl">{icon}</span>
-      </div>
-      <div className="text-2xl font-bold text-white mb-1">
-        {typeof value === "number" ? value.toFixed(2) : value}
-      </div>
-      <span className={`px-2 py-1 rounded-full text-xs font-medium ${getSignalColor()} ${getSignalBg()}`}>
-        {signal}
+      <span
+        className={`mt-2 px-3 py-1 rounded-full text-xs font-bold ${
+          recommendation?.includes("buy")
+            ? "bg-green-500/20 text-green-400"
+            : recommendation?.includes("sell")
+            ? "bg-red-500/20 text-red-400"
+            : "bg-yellow-500/20 text-yellow-400"
+        }`}
+      >
+        {recommendation?.replace("_", " ").toUpperCase()}
       </span>
     </div>
   );
 };
 
-// Validation Item
-const ValidationItem = ({ type, items }) => {
-  const getConfig = () => {
-    switch (type) {
-      case "confirmations":
-        return { color: "text-green-400", bg: "bg-green-500/10", icon: "✓" };
-      case "warnings":
-        return { color: "text-yellow-400", bg: "bg-yellow-500/10", icon: "⚠" };
-      case "conflicts":
-        return { color: "text-red-400", bg: "bg-red-500/10", icon: "✗" };
-      default:
-        return { color: "text-gray-400", bg: "bg-gray-500/10", icon: "•" };
-    }
-  };
+// Analysis Panel Component
+const AnalysisPanel = ({ analysis, symbol }) => {
+  if (!analysis) return null;
 
-  const config = getConfig();
-
-  if (!items || items.length === 0) return null;
+  const { technical_indicators, noise_analysis, signal_strength, validation } = analysis;
 
   return (
-    <div className="mb-4" data-testid={`validation-${type}`}>
-      <h4 className={`text-sm font-medium ${config.color} mb-2 capitalize`}>{type}</h4>
-      <ul className="space-y-1">
-        {items.map((item, idx) => (
-          <li key={idx} className={`text-sm ${config.bg} ${config.color} px-3 py-2 rounded-lg flex items-start gap-2`}>
-            <span>{config.icon}</span>
-            <span>{item}</span>
-          </li>
-        ))}
-      </ul>
+    <div className="space-y-4" data-testid="analysis-panel">
+      {/* Signal Strength */}
+      <div className="bg-gray-800/30 rounded-xl p-4 border border-gray-700">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-lg font-bold text-white mb-1">{symbol}</h3>
+            <p className="text-sm text-gray-400">
+              Suggested: <span className={analysis.suggested_signal === "buy" ? "text-green-400" : "text-red-400"}>
+                {analysis.suggested_signal?.toUpperCase()}
+              </span>
+            </p>
+            <p className="text-xs text-gray-500 mt-1">@ {analysis.current_price?.toFixed(5)}</p>
+          </div>
+          <SignalStrengthGauge
+            score={signal_strength?.overall_score || 0}
+            confidence={signal_strength?.confidence}
+            recommendation={signal_strength?.recommendation}
+          />
+        </div>
+      </div>
+
+      {/* Technical Indicators Grid */}
+      <div className="grid grid-cols-2 gap-3">
+        <div className="bg-gray-800/50 rounded-lg p-3">
+          <div className="text-xs text-gray-400 mb-1">RSI (14)</div>
+          <div className="text-lg font-bold text-white">{technical_indicators?.rsi?.toFixed(2)}</div>
+          <span className={`text-xs px-2 py-0.5 rounded-full ${
+            technical_indicators?.rsi_signal === "oversold" ? "bg-green-500/20 text-green-400" :
+            technical_indicators?.rsi_signal === "overbought" ? "bg-red-500/20 text-red-400" :
+            "bg-yellow-500/20 text-yellow-400"
+          }`}>
+            {technical_indicators?.rsi_signal}
+          </span>
+        </div>
+        <div className="bg-gray-800/50 rounded-lg p-3">
+          <div className="text-xs text-gray-400 mb-1">MACD</div>
+          <div className="text-lg font-bold text-white">{(technical_indicators?.macd * 10000)?.toFixed(2)}</div>
+          <span className={`text-xs px-2 py-0.5 rounded-full ${
+            technical_indicators?.macd_trend === "bullish" ? "bg-green-500/20 text-green-400" :
+            technical_indicators?.macd_trend === "bearish" ? "bg-red-500/20 text-red-400" :
+            "bg-yellow-500/20 text-yellow-400"
+          }`}>
+            {technical_indicators?.macd_trend}
+          </span>
+        </div>
+        <div className="bg-gray-800/50 rounded-lg p-3">
+          <div className="text-xs text-gray-400 mb-1">Trend</div>
+          <div className="text-lg font-bold text-white capitalize">{technical_indicators?.trend}</div>
+          <span className={`text-xs px-2 py-0.5 rounded-full ${
+            technical_indicators?.trend === "uptrend" ? "bg-green-500/20 text-green-400" :
+            technical_indicators?.trend === "downtrend" ? "bg-red-500/20 text-red-400" :
+            "bg-yellow-500/20 text-yellow-400"
+          }`}>
+            {technical_indicators?.trend === "uptrend" ? "↑" : technical_indicators?.trend === "downtrend" ? "↓" : "↔"}
+          </span>
+        </div>
+        <div className="bg-gray-800/50 rounded-lg p-3">
+          <div className="text-xs text-gray-400 mb-1">Noise Level</div>
+          <div className="text-lg font-bold text-white">{noise_analysis?.noise_level?.toFixed(1)}%</div>
+          <span className={`text-xs px-2 py-0.5 rounded-full ${
+            noise_analysis?.noise_quality === "low" ? "bg-green-500/20 text-green-400" :
+            noise_analysis?.noise_quality === "moderate" ? "bg-yellow-500/20 text-yellow-400" :
+            "bg-red-500/20 text-red-400"
+          }`}>
+            {noise_analysis?.noise_quality}
+          </span>
+        </div>
+      </div>
+
+      {/* Validation */}
+      <div className="bg-gray-800/30 rounded-xl p-4 border border-gray-700">
+        <div className="flex items-center justify-between mb-3">
+          <h4 className="text-sm font-bold text-white">Signal Validation</h4>
+          <span className={`flex items-center gap-1 text-xs ${
+            validation?.is_valid ? "text-green-400" : "text-red-400"
+          }`}>
+            <span className={`w-2 h-2 rounded-full ${validation?.is_valid ? "bg-green-400" : "bg-red-400"}`} />
+            {validation?.is_valid ? "Valid" : "Invalid"}
+          </span>
+        </div>
+        <div className="space-y-2">
+          {validation?.confirmations?.map((c, i) => (
+            <div key={i} className="text-xs text-green-400 flex items-start gap-1">
+              <span>✓</span> {c}
+            </div>
+          ))}
+          {validation?.warnings?.map((w, i) => (
+            <div key={i} className="text-xs text-yellow-400 flex items-start gap-1">
+              <span>⚠</span> {w}
+            </div>
+          ))}
+          {validation?.conflicts?.map((c, i) => (
+            <div key={i} className="text-xs text-red-400 flex items-start gap-1">
+              <span>✗</span> {c}
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 };
@@ -191,60 +609,35 @@ const SignalHistoryTable = ({ signals, onValidate, onDelete }) => {
   };
 
   return (
-    <div className="bg-gray-800/30 rounded-xl border border-gray-700 overflow-hidden" data-testid="signal-history-table">
+    <div className="bg-gray-800/30 rounded-xl border border-gray-700 overflow-hidden" data-testid="signal-history">
       <div className="overflow-x-auto">
         <table className="w-full">
           <thead className="bg-gray-800">
             <tr>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Symbol</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Type</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Entry</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Strength</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Confidence</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Status</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">P/L</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Actions</th>
+              <th className="px-3 py-2 text-left text-xs font-medium text-gray-400 uppercase">Pair</th>
+              <th className="px-3 py-2 text-left text-xs font-medium text-gray-400 uppercase">Type</th>
+              <th className="px-3 py-2 text-left text-xs font-medium text-gray-400 uppercase">Entry</th>
+              <th className="px-3 py-2 text-left text-xs font-medium text-gray-400 uppercase">Score</th>
+              <th className="px-3 py-2 text-left text-xs font-medium text-gray-400 uppercase">Status</th>
+              <th className="px-3 py-2 text-left text-xs font-medium text-gray-400 uppercase">Pips</th>
+              <th className="px-3 py-2 text-left text-xs font-medium text-gray-400 uppercase">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-700">
             {signals.map((signal) => (
-              <tr key={signal.id} className="hover:bg-gray-800/50 transition-colors">
-                <td className="px-4 py-3 text-sm font-medium text-white">{signal.symbol}</td>
-                <td className="px-4 py-3">
-                  <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+              <tr key={signal.id} className="hover:bg-gray-800/50">
+                <td className="px-3 py-2 text-sm text-white">{signal.symbol}</td>
+                <td className="px-3 py-2">
+                  <span className={`px-2 py-0.5 rounded text-xs font-medium ${
                     signal.signal_type === "buy" ? "bg-green-500/20 text-green-400" : "bg-red-500/20 text-red-400"
                   }`}>
                     {signal.signal_type.toUpperCase()}
                   </span>
                 </td>
-                <td className="px-4 py-3 text-sm text-gray-300">${signal.entry_price?.toFixed(2)}</td>
-                <td className="px-4 py-3">
-                  <div className="flex items-center gap-2">
-                    <div className="w-16 bg-gray-700 rounded-full h-2">
-                      <div
-                        className="h-2 rounded-full transition-all"
-                        style={{
-                          width: `${signal.signal_strength?.overall_score || 0}%`,
-                          backgroundColor: signal.signal_strength?.overall_score >= 60 ? COLORS.success : 
-                            signal.signal_strength?.overall_score >= 40 ? COLORS.warning : COLORS.danger
-                        }}
-                      />
-                    </div>
-                    <span className="text-sm text-gray-400">{signal.signal_strength?.overall_score || 0}</span>
-                  </div>
-                </td>
-                <td className="px-4 py-3">
-                  <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                    signal.signal_strength?.confidence === "very_high" ? "bg-green-500/20 text-green-400" :
-                    signal.signal_strength?.confidence === "high" ? "bg-blue-500/20 text-blue-400" :
-                    signal.signal_strength?.confidence === "medium" ? "bg-yellow-500/20 text-yellow-400" :
-                    "bg-red-500/20 text-red-400"
-                  }`}>
-                    {signal.signal_strength?.confidence || "N/A"}
-                  </span>
-                </td>
-                <td className="px-4 py-3">
-                  <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                <td className="px-3 py-2 text-sm text-gray-300">{signal.entry_price?.toFixed(5)}</td>
+                <td className="px-3 py-2 text-sm text-gray-300">{signal.signal_strength?.overall_score || 0}</td>
+                <td className="px-3 py-2">
+                  <span className={`px-2 py-0.5 rounded text-xs font-medium ${
                     signal.outcome === "win" ? "bg-green-500/20 text-green-400" :
                     signal.outcome === "loss" ? "bg-red-500/20 text-red-400" :
                     "bg-gray-500/20 text-gray-400"
@@ -252,32 +645,31 @@ const SignalHistoryTable = ({ signals, onValidate, onDelete }) => {
                     {signal.outcome || "pending"}
                   </span>
                 </td>
-                <td className="px-4 py-3 text-sm">
-                  {signal.profit_loss_percent !== null && signal.profit_loss_percent !== undefined ? (
-                    <span className={signal.profit_loss_percent >= 0 ? "text-green-400" : "text-red-400"}>
-                      {signal.profit_loss_percent >= 0 ? "+" : ""}{signal.profit_loss_percent.toFixed(2)}%
+                <td className="px-3 py-2 text-sm">
+                  {signal.profit_loss_pips != null ? (
+                    <span className={signal.profit_loss_pips >= 0 ? "text-green-400" : "text-red-400"}>
+                      {signal.profit_loss_pips >= 0 ? "+" : ""}{signal.profit_loss_pips?.toFixed(1)}
                     </span>
-                  ) : (
-                    <span className="text-gray-500">-</span>
-                  )}
+                  ) : "-"}
                 </td>
-                <td className="px-4 py-3">
-                  <div className="flex gap-2">
+                <td className="px-3 py-2">
+                  <div className="flex gap-1">
                     {signal.outcome === "pending" && (
                       <button
-                        onClick={() => setSelectedSignal(signal)}
-                        className="px-2 py-1 bg-indigo-500/20 text-indigo-400 rounded text-xs hover:bg-indigo-500/30 transition-colors"
-                        data-testid={`validate-btn-${signal.id}`}
+                        onClick={() => {
+                          setSelectedSignal(signal);
+                          setExitPrice(signal.entry_price?.toString() || "");
+                        }}
+                        className="px-2 py-1 bg-indigo-500/20 text-indigo-400 rounded text-xs hover:bg-indigo-500/30"
                       >
                         Validate
                       </button>
                     )}
                     <button
                       onClick={() => onDelete(signal.id)}
-                      className="px-2 py-1 bg-red-500/20 text-red-400 rounded text-xs hover:bg-red-500/30 transition-colors"
-                      data-testid={`delete-btn-${signal.id}`}
+                      className="px-2 py-1 bg-red-500/20 text-red-400 rounded text-xs hover:bg-red-500/30"
                     >
-                      Delete
+                      ×
                     </button>
                   </div>
                 </td>
@@ -289,22 +681,21 @@ const SignalHistoryTable = ({ signals, onValidate, onDelete }) => {
 
       {/* Validation Modal */}
       {selectedSignal && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50" data-testid="validation-modal">
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50">
           <div className="bg-gray-800 rounded-xl p-6 w-full max-w-md border border-gray-700">
-            <h3 className="text-xl font-bold text-white mb-4">Validate Signal Outcome</h3>
+            <h3 className="text-lg font-bold text-white mb-4">Validate Trade</h3>
             <p className="text-gray-400 mb-4">
-              {selectedSignal.symbol} - {selectedSignal.signal_type.toUpperCase()} @ ${selectedSignal.entry_price}
+              {selectedSignal.symbol} - {selectedSignal.signal_type.toUpperCase()} @ {selectedSignal.entry_price?.toFixed(5)}
             </p>
             <div className="space-y-4">
               <div>
                 <label className="block text-sm text-gray-400 mb-1">Exit Price</label>
                 <input
                   type="number"
+                  step="0.00001"
                   value={exitPrice}
                   onChange={(e) => setExitPrice(e.target.value)}
                   className="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500"
-                  placeholder="Enter exit price"
-                  data-testid="exit-price-input"
                 />
               </div>
               <div>
@@ -312,24 +703,22 @@ const SignalHistoryTable = ({ signals, onValidate, onDelete }) => {
                 <select
                   value={outcome}
                   onChange={(e) => setOutcome(e.target.value)}
-                  className="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500"
-                  data-testid="outcome-select"
+                  className="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white"
                 >
                   <option value="win">Win</option>
                   <option value="loss">Loss</option>
                 </select>
               </div>
-              <div className="flex gap-3 mt-6">
+              <div className="flex gap-3">
                 <button
                   onClick={() => setSelectedSignal(null)}
-                  className="flex-1 px-4 py-2 bg-gray-700 text-gray-300 rounded-lg hover:bg-gray-600 transition-colors"
+                  className="flex-1 px-4 py-2 bg-gray-700 text-gray-300 rounded-lg hover:bg-gray-600"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={handleValidate}
-                  className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-500 transition-colors"
-                  data-testid="confirm-validate-btn"
+                  className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-500"
                 >
                   Confirm
                 </button>
@@ -344,30 +733,44 @@ const SignalHistoryTable = ({ signals, onValidate, onDelete }) => {
 
 // Main App Component
 function App() {
-  const [activeTab, setActiveTab] = useState("create");
+  const [selectedPair, setSelectedPair] = useState(FOREX_PAIRS[0]);
+  const [timeframe, setTimeframe] = useState("1h");
+  const [currentPrice, setCurrentPrice] = useState(null);
+  const [chartData, setChartData] = useState(null);
   const [signals, setSignals] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [currentAnalysis, setCurrentAnalysis] = useState(null);
-
-  // Form state
-  const [formData, setFormData] = useState({
-    symbol: "BTC/USD",
+  const [activeTab, setActiveTab] = useState("chart");
+  
+  // Signal creation form
+  const [signalForm, setSignalForm] = useState({
     signal_type: "buy",
-    entry_price: 65000,
-    target_price: 70000,
-    stop_loss: 62000,
-    timeframe: "1h",
+    target_pips: 50,
+    stop_loss_pips: 30,
   });
+
+  const fetchChartData = useCallback(async () => {
+    try {
+      const response = await axios.get(
+        `${API}/forex/candles/${selectedPair.from}/${selectedPair.to}?interval=${timeframe}&include_indicators=true&include_signals=true`
+      );
+      setChartData(response.data);
+      if (response.data.candles?.length > 0) {
+        setCurrentPrice(response.data.candles[response.data.candles.length - 1].close);
+      }
+    } catch (error) {
+      console.error("Error fetching chart data:", error);
+    }
+  }, [selectedPair, timeframe]);
 
   const fetchSignals = useCallback(async () => {
     try {
-      const response = await axios.get(`${API}/signals`);
+      const response = await axios.get(`${API}/signals?symbol=${selectedPair.symbol}`);
       setSignals(response.data);
     } catch (error) {
       console.error("Error fetching signals:", error);
     }
-  }, []);
+  }, [selectedPair]);
 
   const fetchAnalytics = useCallback(async () => {
     try {
@@ -379,25 +782,39 @@ function App() {
   }, []);
 
   useEffect(() => {
+    fetchChartData();
     fetchSignals();
     fetchAnalytics();
-  }, [fetchSignals, fetchAnalytics]);
+  }, [fetchChartData, fetchSignals, fetchAnalytics]);
 
-  const handleCreateSignal = async (e) => {
-    e.preventDefault();
+  const handleCreateSignal = async () => {
+    if (!currentPrice) return;
+    
     setLoading(true);
-
     try {
-      const priceHistory = generatePriceData(formData.entry_price);
-      const response = await axios.post(`${API}/signals`, {
-        ...formData,
-        price_history: priceHistory,
+      const pipValue = selectedPair.symbol.includes("JPY") ? 0.01 : 0.0001;
+      const isJPY = selectedPair.symbol.includes("JPY");
+      
+      const targetPrice = signalForm.signal_type === "buy"
+        ? currentPrice + (signalForm.target_pips * pipValue)
+        : currentPrice - (signalForm.target_pips * pipValue);
+      
+      const stopLoss = signalForm.signal_type === "buy"
+        ? currentPrice - (signalForm.stop_loss_pips * pipValue)
+        : currentPrice + (signalForm.stop_loss_pips * pipValue);
+
+      await axios.post(`${API}/signals`, {
+        symbol: selectedPair.symbol,
+        signal_type: signalForm.signal_type,
+        entry_price: currentPrice,
+        target_price: parseFloat(targetPrice.toFixed(isJPY ? 3 : 5)),
+        stop_loss: parseFloat(stopLoss.toFixed(isJPY ? 3 : 5)),
+        timeframe: timeframe,
       });
 
-      setCurrentAnalysis(response.data);
       fetchSignals();
+      fetchChartData();
       fetchAnalytics();
-      setActiveTab("analysis");
     } catch (error) {
       console.error("Error creating signal:", error);
     } finally {
@@ -428,49 +845,76 @@ function App() {
     }
   };
 
-  // Score breakdown data for chart
-  const scoreBreakdownData = currentAnalysis?.signal_strength ? [
-    { name: "RSI", score: currentAnalysis.signal_strength.rsi_score, max: 25 },
-    { name: "MACD", score: currentAnalysis.signal_strength.macd_score, max: 25 },
-    { name: "Volume", score: currentAnalysis.signal_strength.volume_score, max: 20 },
-    { name: "Trend", score: currentAnalysis.signal_strength.trend_score, max: 20 },
-    { name: "Noise", score: currentAnalysis.signal_strength.noise_score, max: 10 },
-  ] : [];
-
-  // Outcome distribution for pie chart
-  const outcomeData = analytics ? [
-    { name: "Wins", value: analytics.signals_by_outcome?.win || 0 },
-    { name: "Losses", value: analytics.signals_by_outcome?.loss || 0 },
-    { name: "Pending", value: analytics.signals_by_outcome?.pending || 0 },
-  ] : [];
-
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 text-white">
+    <div className="min-h-screen bg-[#0a0e1a] text-white">
       {/* Header */}
-      <header className="border-b border-gray-700 bg-gray-900/50 backdrop-blur-lg sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 py-4">
+      <header className="border-b border-gray-800 bg-[#0f1629]/90 backdrop-blur-lg sticky top-0 z-40">
+        <div className="max-w-[1800px] mx-auto px-4 py-3">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-gradient-to-r from-indigo-500 to-purple-500 rounded-xl flex items-center justify-center">
-                <span className="text-xl">📊</span>
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 bg-gradient-to-r from-indigo-500 to-purple-500 rounded-lg flex items-center justify-center">
+                  <span className="text-lg">📈</span>
+                </div>
+                <span className="font-bold text-lg">Forex Signal Pro</span>
               </div>
-              <div>
-                <h1 className="text-xl font-bold" data-testid="app-title">Signal Quality Analyzer</h1>
-                <p className="text-xs text-gray-400">Advanced Trading Signal Analysis</p>
+              
+              {/* Pair Selector */}
+              <select
+                value={selectedPair.symbol}
+                onChange={(e) => setSelectedPair(FOREX_PAIRS.find(p => p.symbol === e.target.value) || FOREX_PAIRS[0])}
+                className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-indigo-500"
+                data-testid="pair-selector"
+              >
+                {FOREX_PAIRS.map((pair) => (
+                  <option key={pair.symbol} value={pair.symbol}>
+                    {pair.symbol}
+                  </option>
+                ))}
+              </select>
+              
+              {/* Timeframe Selector */}
+              <div className="flex bg-gray-800 rounded-lg p-0.5">
+                {TIMEFRAMES.map((tf) => (
+                  <button
+                    key={tf.value}
+                    onClick={() => setTimeframe(tf.value)}
+                    className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+                      timeframe === tf.value
+                        ? "bg-indigo-600 text-white"
+                        : "text-gray-400 hover:text-white"
+                    }`}
+                    data-testid={`timeframe-${tf.value}`}
+                  >
+                    {tf.label}
+                  </button>
+                ))}
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            
+            <div className="flex items-center gap-4">
+              {/* Current Price */}
+              <div className="text-right">
+                <div className="text-xs text-gray-400">{selectedPair.symbol}</div>
+                <div className="text-xl font-bold text-white font-mono" data-testid="current-price">
+                  {currentPrice?.toFixed(selectedPair.symbol.includes("JPY") ? 3 : 5) || "--"}
+                </div>
+              </div>
+              
+              {/* Stats */}
               {analytics && (
-                <div className="flex items-center gap-4 text-sm">
-                  <div className="flex items-center gap-2">
-                    <span className="text-gray-400">Win Rate:</span>
-                    <span className={`font-bold ${analytics.win_rate >= 50 ? 'text-green-400' : 'text-red-400'}`} data-testid="header-win-rate">
-                      {analytics.win_rate.toFixed(1)}%
+                <div className="flex items-center gap-3 text-sm">
+                  <div className="px-3 py-1 bg-gray-800 rounded-lg">
+                    <span className="text-gray-400">Win Rate: </span>
+                    <span className={analytics.win_rate >= 50 ? "text-green-400" : "text-red-400"}>
+                      {analytics.win_rate?.toFixed(1)}%
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-gray-400">Signals:</span>
-                    <span className="font-bold text-indigo-400" data-testid="header-total-signals">{analytics.total_signals}</span>
+                  <div className="px-3 py-1 bg-gray-800 rounded-lg">
+                    <span className="text-gray-400">Total Pips: </span>
+                    <span className={analytics.total_pips >= 0 ? "text-green-400" : "text-red-400"}>
+                      {analytics.total_pips >= 0 ? "+" : ""}{analytics.total_pips?.toFixed(1)}
+                    </span>
                   </div>
                 </div>
               )}
@@ -479,560 +923,168 @@ function App() {
         </div>
       </header>
 
-      {/* Navigation */}
-      <nav className="max-w-7xl mx-auto px-4 py-4">
-        <div className="flex gap-2 bg-gray-800/50 p-1 rounded-xl w-fit">
-          {["create", "analysis", "history", "analytics"].map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-                activeTab === tab
-                  ? "bg-indigo-600 text-white"
-                  : "text-gray-400 hover:text-white hover:bg-gray-700"
-              }`}
-              data-testid={`tab-${tab}`}
-            >
-              {tab.charAt(0).toUpperCase() + tab.slice(1)}
-            </button>
-          ))}
-        </div>
-      </nav>
-
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 py-6">
-        {/* Create Signal Tab */}
-        {activeTab === "create" && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6" data-testid="create-tab">
-            {/* Signal Input Form */}
-            <div className="bg-gray-800/30 rounded-xl p-6 border border-gray-700">
-              <h2 className="text-lg font-bold mb-6 flex items-center gap-2">
-                <span className="text-2xl">🎯</span> Create New Signal
-              </h2>
-              <form onSubmit={handleCreateSignal} className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm text-gray-400 mb-1">Symbol</label>
-                    <input
-                      type="text"
-                      value={formData.symbol}
-                      onChange={(e) => setFormData({ ...formData, symbol: e.target.value })}
-                      className="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500"
-                      placeholder="BTC/USD"
-                      data-testid="symbol-input"
-                    />
+      <main className="max-w-[1800px] mx-auto p-4">
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+          {/* Chart Section - 3 columns */}
+          <div className="lg:col-span-3 space-y-4">
+            {/* Main Chart */}
+            <TradingChart
+              symbol={selectedPair.symbol}
+              timeframe={timeframe}
+              onPriceUpdate={setCurrentPrice}
+            />
+            
+            {/* Indicator Charts */}
+            <div className="grid grid-cols-2 gap-4">
+              <RSIChart data={chartData?.indicators?.rsi} />
+              <MACDChart data={chartData?.indicators?.macd} />
+            </div>
+            
+            {/* Tabs */}
+            <div className="bg-gray-800/30 rounded-xl border border-gray-700">
+              <div className="flex border-b border-gray-700">
+                {["signals", "analytics"].map((tab) => (
+                  <button
+                    key={tab}
+                    onClick={() => setActiveTab(tab)}
+                    className={`px-4 py-3 text-sm font-medium capitalize transition-colors ${
+                      activeTab === tab
+                        ? "text-indigo-400 border-b-2 border-indigo-400"
+                        : "text-gray-400 hover:text-white"
+                    }`}
+                  >
+                    {tab}
+                  </button>
+                ))}
+              </div>
+              
+              <div className="p-4">
+                {activeTab === "signals" && (
+                  <SignalHistoryTable
+                    signals={signals}
+                    onValidate={handleValidateSignal}
+                    onDelete={handleDeleteSignal}
+                  />
+                )}
+                
+                {activeTab === "analytics" && analytics && (
+                  <div className="grid grid-cols-4 gap-4">
+                    <div className="bg-gray-800/50 rounded-lg p-4">
+                      <div className="text-gray-400 text-xs mb-1">Total Signals</div>
+                      <div className="text-2xl font-bold text-white">{analytics.total_signals}</div>
+                    </div>
+                    <div className="bg-gray-800/50 rounded-lg p-4">
+                      <div className="text-gray-400 text-xs mb-1">Win Rate</div>
+                      <div className={`text-2xl font-bold ${analytics.win_rate >= 50 ? "text-green-400" : "text-red-400"}`}>
+                        {analytics.win_rate?.toFixed(1)}%
+                      </div>
+                    </div>
+                    <div className="bg-gray-800/50 rounded-lg p-4">
+                      <div className="text-gray-400 text-xs mb-1">Profit Factor</div>
+                      <div className="text-2xl font-bold text-indigo-400">{analytics.profit_factor?.toFixed(2)}</div>
+                    </div>
+                    <div className="bg-gray-800/50 rounded-lg p-4">
+                      <div className="text-gray-400 text-xs mb-1">Total Pips</div>
+                      <div className={`text-2xl font-bold ${analytics.total_pips >= 0 ? "text-green-400" : "text-red-400"}`}>
+                        {analytics.total_pips >= 0 ? "+" : ""}{analytics.total_pips?.toFixed(1)}
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-sm text-gray-400 mb-1">Signal Type</label>
-                    <select
-                      value={formData.signal_type}
-                      onChange={(e) => setFormData({ ...formData, signal_type: e.target.value })}
-                      className="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500"
-                      data-testid="signal-type-select"
-                    >
-                      <option value="buy">Buy</option>
-                      <option value="sell">Sell</option>
-                    </select>
+                )}
+              </div>
+            </div>
+          </div>
+          
+          {/* Right Panel - 1 column */}
+          <div className="space-y-4">
+            {/* Quick Trade Panel */}
+            <div className="bg-gray-800/30 rounded-xl p-4 border border-gray-700">
+              <h3 className="text-sm font-bold text-white mb-4">Create Signal</h3>
+              
+              <div className="space-y-4">
+                {/* Buy/Sell Toggle */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={() => setSignalForm({ ...signalForm, signal_type: "buy" })}
+                    className={`py-3 rounded-lg font-bold transition-colors ${
+                      signalForm.signal_type === "buy"
+                        ? "bg-green-600 text-white"
+                        : "bg-gray-700 text-gray-400 hover:bg-gray-600"
+                    }`}
+                    data-testid="buy-btn"
+                  >
+                    BUY
+                  </button>
+                  <button
+                    onClick={() => setSignalForm({ ...signalForm, signal_type: "sell" })}
+                    className={`py-3 rounded-lg font-bold transition-colors ${
+                      signalForm.signal_type === "sell"
+                        ? "bg-red-600 text-white"
+                        : "bg-gray-700 text-gray-400 hover:bg-gray-600"
+                    }`}
+                    data-testid="sell-btn"
+                  >
+                    SELL
+                  </button>
+                </div>
+                
+                {/* Entry Price */}
+                <div>
+                  <label className="text-xs text-gray-400 mb-1 block">Entry Price</label>
+                  <div className="bg-gray-700 rounded-lg px-3 py-2 text-white font-mono">
+                    {currentPrice?.toFixed(selectedPair.symbol.includes("JPY") ? 3 : 5) || "--"}
                   </div>
                 </div>
-
+                
+                {/* Target Pips */}
                 <div>
-                  <label className="block text-sm text-gray-400 mb-1">Entry Price</label>
+                  <label className="text-xs text-gray-400 mb-1 block">Target (pips)</label>
                   <input
                     type="number"
-                    value={formData.entry_price}
-                    onChange={(e) => setFormData({ ...formData, entry_price: parseFloat(e.target.value) })}
-                    className="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500"
-                    data-testid="entry-price-input"
+                    value={signalForm.target_pips}
+                    onChange={(e) => setSignalForm({ ...signalForm, target_pips: parseInt(e.target.value) || 0 })}
+                    className="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
+                    data-testid="target-pips"
                   />
                 </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm text-gray-400 mb-1">Target Price</label>
-                    <input
-                      type="number"
-                      value={formData.target_price}
-                      onChange={(e) => setFormData({ ...formData, target_price: parseFloat(e.target.value) })}
-                      className="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500"
-                      data-testid="target-price-input"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm text-gray-400 mb-1">Stop Loss</label>
-                    <input
-                      type="number"
-                      value={formData.stop_loss}
-                      onChange={(e) => setFormData({ ...formData, stop_loss: parseFloat(e.target.value) })}
-                      className="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500"
-                      data-testid="stop-loss-input"
-                    />
-                  </div>
-                </div>
-
+                
+                {/* Stop Loss Pips */}
                 <div>
-                  <label className="block text-sm text-gray-400 mb-1">Timeframe</label>
-                  <select
-                    value={formData.timeframe}
-                    onChange={(e) => setFormData({ ...formData, timeframe: e.target.value })}
-                    className="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500"
-                    data-testid="timeframe-select"
-                  >
-                    <option value="1m">1 Minute</option>
-                    <option value="5m">5 Minutes</option>
-                    <option value="15m">15 Minutes</option>
-                    <option value="1h">1 Hour</option>
-                    <option value="4h">4 Hours</option>
-                    <option value="1d">1 Day</option>
-                  </select>
+                  <label className="text-xs text-gray-400 mb-1 block">Stop Loss (pips)</label>
+                  <input
+                    type="number"
+                    value={signalForm.stop_loss_pips}
+                    onChange={(e) => setSignalForm({ ...signalForm, stop_loss_pips: parseInt(e.target.value) || 0 })}
+                    className="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
+                    data-testid="stoploss-pips"
+                  />
                 </div>
-
+                
+                {/* Create Signal Button */}
                 <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 text-white py-3 rounded-lg font-medium hover:from-indigo-500 hover:to-purple-500 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                  data-testid="analyze-btn"
+                  onClick={handleCreateSignal}
+                  disabled={loading || !currentPrice}
+                  className={`w-full py-3 rounded-lg font-bold transition-all ${
+                    signalForm.signal_type === "buy"
+                      ? "bg-gradient-to-r from-green-600 to-green-500 hover:from-green-500 hover:to-green-400"
+                      : "bg-gradient-to-r from-red-600 to-red-500 hover:from-red-500 hover:to-red-400"
+                  } disabled:opacity-50 disabled:cursor-not-allowed`}
+                  data-testid="create-signal-btn"
                 >
-                  {loading ? (
-                    <>
-                      <svg className="animate-spin h-5 w-5" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                      </svg>
-                      Analyzing...
-                    </>
-                  ) : (
-                    <>
-                      <span>🔍</span> Analyze Signal
-                    </>
-                  )}
+                  {loading ? "Creating..." : `Create ${signalForm.signal_type.toUpperCase()} Signal`}
                 </button>
-              </form>
-            </div>
-
-            {/* Info Panel */}
-            <div className="space-y-6">
-              <div className="bg-gradient-to-br from-indigo-600/20 to-purple-600/20 rounded-xl p-6 border border-indigo-500/30">
-                <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
-                  <span className="text-2xl">💡</span> Analysis Features
-                </h3>
-                <ul className="space-y-3 text-gray-300">
-                  <li className="flex items-start gap-2">
-                    <span className="text-green-400 mt-1">✓</span>
-                    <span><strong>RSI Analysis:</strong> Identifies overbought/oversold conditions</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="text-green-400 mt-1">✓</span>
-                    <span><strong>MACD Signals:</strong> Detects momentum shifts and trends</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="text-green-400 mt-1">✓</span>
-                    <span><strong>Volume Analysis:</strong> Confirms price action strength</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="text-green-400 mt-1">✓</span>
-                    <span><strong>Noise Filtering:</strong> Removes market noise for clearer signals</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="text-green-400 mt-1">✓</span>
-                    <span><strong>Signal Scoring:</strong> Composite quality score (0-100)</span>
-                  </li>
-                </ul>
               </div>
-
-              {currentAnalysis && (
-                <div className="bg-gray-800/30 rounded-xl p-6 border border-gray-700">
-                  <h3 className="text-lg font-bold mb-4">Last Analysis</h3>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-2xl font-bold text-white">{currentAnalysis.symbol}</p>
-                      <p className={`text-sm ${currentAnalysis.signal_type === 'buy' ? 'text-green-400' : 'text-red-400'}`}>
-                        {currentAnalysis.signal_type.toUpperCase()} @ ${currentAnalysis.entry_price}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-3xl font-bold text-indigo-400">
-                        {currentAnalysis.signal_strength?.overall_score}
-                      </p>
-                      <p className="text-sm text-gray-400">Signal Score</p>
-                    </div>
-                  </div>
-                </div>
-              )}
             </div>
+            
+            {/* Real-time Analysis */}
+            <AnalysisPanel
+              analysis={chartData?.current_analysis}
+              symbol={selectedPair.symbol}
+            />
           </div>
-        )}
-
-        {/* Analysis Tab */}
-        {activeTab === "analysis" && currentAnalysis && (
-          <div className="space-y-6" data-testid="analysis-tab">
-            {/* Signal Overview */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {/* Signal Strength Gauge */}
-              <div className="bg-gray-800/30 rounded-xl p-6 border border-gray-700 flex flex-col items-center relative">
-                <h3 className="text-lg font-bold mb-4">Signal Strength</h3>
-                <SignalStrengthGauge
-                  score={currentAnalysis.signal_strength?.overall_score || 0}
-                  confidence={currentAnalysis.signal_strength?.confidence || "N/A"}
-                />
-                <div className="mt-4 text-center">
-                  <span className={`px-4 py-2 rounded-full text-sm font-bold ${
-                    currentAnalysis.signal_strength?.recommendation?.includes('buy') ? 'bg-green-500/20 text-green-400' :
-                    currentAnalysis.signal_strength?.recommendation?.includes('sell') ? 'bg-red-500/20 text-red-400' :
-                    'bg-yellow-500/20 text-yellow-400'
-                  }`} data-testid="recommendation">
-                    {currentAnalysis.signal_strength?.recommendation?.replace('_', ' ').toUpperCase()}
-                  </span>
-                </div>
-              </div>
-
-              {/* Signal Info */}
-              <div className="bg-gray-800/30 rounded-xl p-6 border border-gray-700">
-                <h3 className="text-lg font-bold mb-4">Signal Details</h3>
-                <div className="space-y-3">
-                  <div className="flex justify-between">
-                    <span className="text-gray-400">Symbol</span>
-                    <span className="font-bold text-white">{currentAnalysis.symbol}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-400">Type</span>
-                    <span className={`font-bold ${currentAnalysis.signal_type === 'buy' ? 'text-green-400' : 'text-red-400'}`}>
-                      {currentAnalysis.signal_type.toUpperCase()}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-400">Entry</span>
-                    <span className="font-bold text-white">${currentAnalysis.entry_price?.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-400">Target</span>
-                    <span className="font-bold text-green-400">${currentAnalysis.target_price?.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-400">Stop Loss</span>
-                    <span className="font-bold text-red-400">${currentAnalysis.stop_loss?.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-400">Timeframe</span>
-                    <span className="font-bold text-white">{currentAnalysis.timeframe}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Score Breakdown Chart */}
-              <div className="bg-gray-800/30 rounded-xl p-6 border border-gray-700">
-                <h3 className="text-lg font-bold mb-4">Score Breakdown</h3>
-                <ResponsiveContainer width="100%" height={200}>
-                  <BarChart data={scoreBreakdownData} layout="vertical">
-                    <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                    <XAxis type="number" domain={[0, 25]} stroke="#9ca3af" />
-                    <YAxis dataKey="name" type="category" stroke="#9ca3af" width={60} />
-                    <Tooltip
-                      contentStyle={{ backgroundColor: '#1f2937', border: '1px solid #374151', borderRadius: '8px' }}
-                      formatter={(value, name) => [value, 'Score']}
-                    />
-                    <Bar dataKey="score" fill={COLORS.primary} radius={[0, 4, 4, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            {/* Technical Indicators */}
-            <div>
-              <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
-                <span className="text-2xl">📈</span> Technical Indicators
-              </h3>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <IndicatorCard
-                  title="RSI (14)"
-                  value={currentAnalysis.technical_indicators?.rsi}
-                  signal={currentAnalysis.technical_indicators?.rsi_signal}
-                  icon="📊"
-                />
-                <IndicatorCard
-                  title="MACD"
-                  value={currentAnalysis.technical_indicators?.macd}
-                  signal={currentAnalysis.technical_indicators?.macd_trend}
-                  icon="📉"
-                />
-                <IndicatorCard
-                  title="Volume Ratio"
-                  value={currentAnalysis.technical_indicators?.volume_ratio}
-                  signal={currentAnalysis.technical_indicators?.volume_signal}
-                  icon="📶"
-                />
-                <IndicatorCard
-                  title="Trend"
-                  value={currentAnalysis.technical_indicators?.trend}
-                  signal={currentAnalysis.technical_indicators?.trend}
-                  icon="🔄"
-                />
-              </div>
-            </div>
-
-            {/* Moving Averages */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="bg-gray-800/30 rounded-xl p-6 border border-gray-700">
-                <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
-                  <span className="text-2xl">📏</span> Moving Averages
-                </h3>
-                <div className="space-y-4">
-                  <div className="flex justify-between items-center p-3 bg-gray-800 rounded-lg">
-                    <span className="text-gray-400">SMA 20</span>
-                    <span className="font-bold text-blue-400">${currentAnalysis.technical_indicators?.sma_20?.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between items-center p-3 bg-gray-800 rounded-lg">
-                    <span className="text-gray-400">SMA 50</span>
-                    <span className="font-bold text-purple-400">${currentAnalysis.technical_indicators?.sma_50?.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between items-center p-3 bg-gray-800 rounded-lg">
-                    <span className="text-gray-400">EMA 12</span>
-                    <span className="font-bold text-cyan-400">${currentAnalysis.technical_indicators?.ema_12?.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between items-center p-3 bg-gray-800 rounded-lg">
-                    <span className="text-gray-400">EMA 26</span>
-                    <span className="font-bold text-pink-400">${currentAnalysis.technical_indicators?.ema_26?.toFixed(2)}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Noise Analysis */}
-              <div className="bg-gray-800/30 rounded-xl p-6 border border-gray-700">
-                <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
-                  <span className="text-2xl">🔇</span> Noise Analysis
-                </h3>
-                <div className="space-y-4">
-                  <div className="flex justify-between items-center p-3 bg-gray-800 rounded-lg">
-                    <span className="text-gray-400">Noise Level</span>
-                    <div className="flex items-center gap-2">
-                      <div className="w-24 bg-gray-700 rounded-full h-2">
-                        <div
-                          className="h-2 rounded-full"
-                          style={{
-                            width: `${currentAnalysis.noise_analysis?.noise_level || 0}%`,
-                            backgroundColor: currentAnalysis.noise_analysis?.noise_level < 30 ? COLORS.success :
-                              currentAnalysis.noise_analysis?.noise_level < 60 ? COLORS.warning : COLORS.danger
-                          }}
-                        />
-                      </div>
-                      <span className="font-bold text-white">{currentAnalysis.noise_analysis?.noise_level?.toFixed(1)}%</span>
-                    </div>
-                  </div>
-                  <div className="flex justify-between items-center p-3 bg-gray-800 rounded-lg">
-                    <span className="text-gray-400">Signal/Noise Ratio</span>
-                    <span className="font-bold text-indigo-400">{currentAnalysis.noise_analysis?.signal_to_noise?.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between items-center p-3 bg-gray-800 rounded-lg">
-                    <span className="text-gray-400">Volatility</span>
-                    <span className="font-bold text-yellow-400">{currentAnalysis.noise_analysis?.volatility?.toFixed(2)}%</span>
-                  </div>
-                  <div className="flex justify-between items-center p-3 bg-gray-800 rounded-lg">
-                    <span className="text-gray-400">Noise Quality</span>
-                    <span className={`px-2 py-1 rounded-full text-xs font-bold ${
-                      currentAnalysis.noise_analysis?.noise_quality === 'low' ? 'bg-green-500/20 text-green-400' :
-                      currentAnalysis.noise_analysis?.noise_quality === 'moderate' ? 'bg-yellow-500/20 text-yellow-400' :
-                      'bg-red-500/20 text-red-400'
-                    }`}>
-                      {currentAnalysis.noise_analysis?.noise_quality}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Signal Validation */}
-            <div className="bg-gray-800/30 rounded-xl p-6 border border-gray-700">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-bold flex items-center gap-2">
-                  <span className="text-2xl">✅</span> Signal Validation
-                </h3>
-                <div className="flex items-center gap-2">
-                  <span className={`w-3 h-3 rounded-full ${currentAnalysis.validation?.is_valid ? 'bg-green-500' : 'bg-red-500'}`} />
-                  <span className={currentAnalysis.validation?.is_valid ? 'text-green-400' : 'text-red-400'} data-testid="validation-status">
-                    {currentAnalysis.validation?.is_valid ? 'Valid Signal' : 'Invalid Signal'}
-                  </span>
-                  <span className="text-gray-400 ml-4">Score: {currentAnalysis.validation?.validation_score}/100</span>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <ValidationItem type="confirmations" items={currentAnalysis.validation?.confirmations} />
-                <ValidationItem type="warnings" items={currentAnalysis.validation?.warnings} />
-                <ValidationItem type="conflicts" items={currentAnalysis.validation?.conflicts} />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {activeTab === "analysis" && !currentAnalysis && (
-          <div className="text-center py-20" data-testid="no-analysis">
-            <span className="text-6xl mb-4 block">📊</span>
-            <h3 className="text-xl font-bold text-white mb-2">No Analysis Available</h3>
-            <p className="text-gray-400 mb-6">Create a new signal to see the analysis results</p>
-            <button
-              onClick={() => setActiveTab("create")}
-              className="px-6 py-3 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-500 transition-colors"
-            >
-              Create Signal
-            </button>
-          </div>
-        )}
-
-        {/* History Tab */}
-        {activeTab === "history" && (
-          <div data-testid="history-tab">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-bold flex items-center gap-2">
-                <span className="text-2xl">📜</span> Signal History
-              </h2>
-              <span className="text-gray-400">{signals.length} signals</span>
-            </div>
-            {signals.length > 0 ? (
-              <SignalHistoryTable
-                signals={signals}
-                onValidate={handleValidateSignal}
-                onDelete={handleDeleteSignal}
-              />
-            ) : (
-              <div className="text-center py-20 bg-gray-800/30 rounded-xl border border-gray-700">
-                <span className="text-6xl mb-4 block">📭</span>
-                <h3 className="text-xl font-bold text-white mb-2">No Signals Yet</h3>
-                <p className="text-gray-400">Create your first signal to start tracking</p>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Analytics Tab */}
-        {activeTab === "analytics" && (
-          <div className="space-y-6" data-testid="analytics-tab">
-            {/* Stats Cards */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="bg-gray-800/30 rounded-xl p-6 border border-gray-700">
-                <p className="text-gray-400 text-sm mb-1">Total Signals</p>
-                <p className="text-3xl font-bold text-white" data-testid="total-signals">{analytics?.total_signals || 0}</p>
-              </div>
-              <div className="bg-gray-800/30 rounded-xl p-6 border border-gray-700">
-                <p className="text-gray-400 text-sm mb-1">Win Rate</p>
-                <p className={`text-3xl font-bold ${(analytics?.win_rate || 0) >= 50 ? 'text-green-400' : 'text-red-400'}`} data-testid="win-rate">
-                  {analytics?.win_rate?.toFixed(1) || 0}%
-                </p>
-              </div>
-              <div className="bg-gray-800/30 rounded-xl p-6 border border-gray-700">
-                <p className="text-gray-400 text-sm mb-1">Profit Factor</p>
-                <p className="text-3xl font-bold text-indigo-400" data-testid="profit-factor">{analytics?.profit_factor?.toFixed(2) || 0}</p>
-              </div>
-              <div className="bg-gray-800/30 rounded-xl p-6 border border-gray-700">
-                <p className="text-gray-400 text-sm mb-1">Avg Signal Strength</p>
-                <p className="text-3xl font-bold text-purple-400" data-testid="avg-strength">{analytics?.avg_signal_strength?.toFixed(0) || 0}</p>
-              </div>
-            </div>
-
-            {/* Charts */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Outcome Distribution */}
-              <div className="bg-gray-800/30 rounded-xl p-6 border border-gray-700">
-                <h3 className="text-lg font-bold mb-4">Outcome Distribution</h3>
-                {outcomeData.some(d => d.value > 0) ? (
-                  <ResponsiveContainer width="100%" height={250}>
-                    <PieChart>
-                      <Pie
-                        data={outcomeData}
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={60}
-                        outerRadius={90}
-                        paddingAngle={5}
-                        dataKey="value"
-                        label={({ name, value }) => `${name}: ${value}`}
-                      >
-                        {outcomeData.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={PIE_COLORS[index % PIE_COLORS.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        contentStyle={{ backgroundColor: '#1f2937', border: '1px solid #374151', borderRadius: '8px' }}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="h-[250px] flex items-center justify-center text-gray-500">
-                    No data available
-                  </div>
-                )}
-              </div>
-
-              {/* Confidence Distribution */}
-              <div className="bg-gray-800/30 rounded-xl p-6 border border-gray-700">
-                <h3 className="text-lg font-bold mb-4">Signals by Confidence</h3>
-                {analytics?.signals_by_confidence && Object.keys(analytics.signals_by_confidence).length > 0 ? (
-                  <ResponsiveContainer width="100%" height={250}>
-                    <BarChart data={Object.entries(analytics.signals_by_confidence).map(([name, value]) => ({ name, value }))}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                      <XAxis dataKey="name" stroke="#9ca3af" />
-                      <YAxis stroke="#9ca3af" />
-                      <Tooltip
-                        contentStyle={{ backgroundColor: '#1f2937', border: '1px solid #374151', borderRadius: '8px' }}
-                      />
-                      <Bar dataKey="value" fill={COLORS.purple} radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="h-[250px] flex items-center justify-center text-gray-500">
-                    No data available
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Recent Performance */}
-            <div className="bg-gray-800/30 rounded-xl p-6 border border-gray-700">
-              <h3 className="text-lg font-bold mb-4">Recent Performance</h3>
-              {analytics?.recent_performance && analytics.recent_performance.length > 0 ? (
-                <ResponsiveContainer width="100%" height={200}>
-                  <AreaChart data={analytics.recent_performance.reverse()}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                    <XAxis dataKey="symbol" stroke="#9ca3af" />
-                    <YAxis stroke="#9ca3af" />
-                    <Tooltip
-                      contentStyle={{ backgroundColor: '#1f2937', border: '1px solid #374151', borderRadius: '8px' }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="profit_loss_percent"
-                      stroke={COLORS.primary}
-                      fill={COLORS.primary}
-                      fillOpacity={0.3}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="h-[200px] flex items-center justify-center text-gray-500">
-                  No validated signals yet
-                </div>
-              )}
-            </div>
-
-            {/* Performance Metrics */}
-            <div className="grid grid-cols-2 gap-4">
-              <div className="bg-gradient-to-br from-green-600/20 to-green-800/20 rounded-xl p-6 border border-green-500/30">
-                <p className="text-green-400 text-sm mb-1">Avg Profit on Wins</p>
-                <p className="text-2xl font-bold text-green-400">+{analytics?.avg_profit_on_wins?.toFixed(2) || 0}%</p>
-              </div>
-              <div className="bg-gradient-to-br from-red-600/20 to-red-800/20 rounded-xl p-6 border border-red-500/30">
-                <p className="text-red-400 text-sm mb-1">Avg Loss on Losses</p>
-                <p className="text-2xl font-bold text-red-400">-{analytics?.avg_loss_on_losses?.toFixed(2) || 0}%</p>
-              </div>
-            </div>
-          </div>
-        )}
-      </main>
-
-      {/* Footer */}
-      <footer className="border-t border-gray-800 mt-12 py-6">
-        <div className="max-w-7xl mx-auto px-4 text-center text-gray-500 text-sm">
-          Signal Quality Analyzer • Advanced Trading Signal Analysis System
         </div>
-      </footer>
+      </main>
     </div>
   );
 }
