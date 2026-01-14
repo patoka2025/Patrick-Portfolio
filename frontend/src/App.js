@@ -127,7 +127,7 @@ const IndicatorCard = ({ title, value, signal, icon }) => {
   };
 
   return (
-    <div className="bg-gray-800/50 rounded-xl p-4 border border-gray-700" data-testid={`indicator-${title.toLowerCase()}`}>
+    <div className="bg-gray-800/50 rounded-xl p-4 border border-gray-700" data-testid={`indicator-${title.toLowerCase().replace(/[^a-z]/g, '')}`}>
       <div className="flex items-center justify-between mb-2">
         <span className="text-gray-400 text-sm">{title}</span>
         <span className="text-xl">{icon}</span>
