@@ -943,19 +943,28 @@ async def get_forex_candles(
     else:
         candles = await fetch_forex_intraday(from_sym, to_sym, interval)
     
-    # If no candles, generate demo data
+    # If no candles, generate demo data using REAL-TIME price
     demo_mode = False
     if not candles:
         demo_mode = True
-        demo_rates = {
-            "EUR": {"USD": 1.0850},
-            "GBP": {"USD": 1.2650},
-            "USD": {"JPY": 149.50, "CHF": 0.8850, "CAD": 1.3450},
-            "AUD": {"USD": 0.6550},
-            "NZD": {"USD": 0.6150},
-        }
         
-        base_price = demo_rates.get(from_sym, {}).get(to_sym, 1.0)
+        # First try to get real-time rate from Alpha Vantage
+        real_rate = await get_realtime_rate(from_sym, to_sym)
+        
+        if real_rate and real_rate.get("rate"):
+            base_price = real_rate["rate"]
+            logger.info(f"Using real-time rate for {from_sym}/{to_sym}: {base_price}")
+        else:
+            # Fallback to hardcoded rates (should rarely happen)
+            demo_rates = {
+                "EUR": {"USD": 1.1650},
+                "GBP": {"USD": 1.3050},
+                "USD": {"JPY": 149.50, "CHF": 0.8850, "CAD": 1.3450},
+                "AUD": {"USD": 0.6550},
+                "NZD": {"USD": 0.6150},
+            }
+            base_price = demo_rates.get(from_sym, {}).get(to_sym, 1.0)
+            logger.warning(f"Using fallback rate for {from_sym}/{to_sym}: {base_price}")
         
         interval_minutes = {
             "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440
