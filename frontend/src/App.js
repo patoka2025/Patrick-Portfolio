@@ -159,7 +159,7 @@ const TradingChart = ({ symbol, timeframe, onPriceUpdate }) => {
     chartRef.current = chart;
 
     // Candlestick series
-    const candleSeries = chart.addCandlestickSeries({
+    const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: COLORS.success,
       downColor: COLORS.danger,
       borderUpColor: COLORS.success,
