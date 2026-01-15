@@ -844,7 +844,7 @@ function App() {
               <div className="text-right">
                 <div className="text-xs text-gray-400">{selectedPair.symbol}</div>
                 <div className="text-xl font-bold text-white font-mono" data-testid="current-price">
-                  {currentPrice?.toFixed(selectedPair.symbol.includes("JPY") ? 3 : 5) || "--"}
+                  {currentPrice?.toFixed(getDecimalPlaces(selectedPair.symbol)) || "--"}
                 </div>
               </div>
               
