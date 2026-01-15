@@ -675,6 +675,13 @@ function App() {
 
   // Use live price if available, otherwise fallback to last candle close
   const currentPrice = chartData?.live_price || chartData?.candles?.[chartData.candles.length - 1]?.close;
+  
+  // Helper function to get decimal places based on pair
+  const getDecimalPlaces = (symbol) => {
+    if (symbol?.includes("JPY")) return 3;
+    if (symbol?.includes("XAU")) return 2;
+    return 5;
+  };
 
   const fetchChartData = useCallback(async () => {
     setChartLoading(true);
