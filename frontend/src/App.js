@@ -877,7 +877,7 @@ function App() {
               <div className="text-right">
                 <div className="text-xs text-gray-400 flex items-center gap-1">
                   {selectedPair.symbol}
-                  <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" title="Live"></span>
+                  <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" title="Live - updates every 10-15s"></span>
                 </div>
                 <div 
                   className={`text-xl font-bold font-mono transition-all duration-300 ${
@@ -889,6 +889,7 @@ function App() {
                 >
                   {currentPrice?.toFixed(getDecimalPlaces(selectedPair.symbol)) || "--"}
                 </div>
+                <div className="text-[10px] text-gray-500">Updates every 10-15s</div>
               </div>
               
               {/* Stats */}
