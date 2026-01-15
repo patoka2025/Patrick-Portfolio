@@ -733,8 +733,12 @@ function App() {
     
     setLoading(true);
     try {
-      const pipValue = selectedPair.symbol.includes("JPY") ? 0.01 : 0.0001;
-      const isJPY = selectedPair.symbol.includes("JPY");
+      // Pip value: JPY pairs = 0.01, Gold = 0.10, others = 0.0001
+      let pipValue = 0.0001;
+      if (selectedPair.symbol.includes("JPY")) pipValue = 0.01;
+      else if (selectedPair.symbol.includes("XAU")) pipValue = 0.10;  // Gold pip = $0.10
+      
+      const decimals = getDecimalPlaces(selectedPair.symbol);
       
       const targetPrice = signalForm.signal_type === "buy"
         ? currentPrice + (signalForm.target_pips * pipValue)
@@ -748,8 +752,8 @@ function App() {
         symbol: selectedPair.symbol,
         signal_type: signalForm.signal_type,
         entry_price: currentPrice,
-        target_price: parseFloat(targetPrice.toFixed(isJPY ? 3 : 5)),
-        stop_loss: parseFloat(stopLoss.toFixed(isJPY ? 3 : 5)),
+        target_price: parseFloat(targetPrice.toFixed(decimals)),
+        stop_loss: parseFloat(stopLoss.toFixed(decimals)),
         timeframe: timeframe,
       });
 
