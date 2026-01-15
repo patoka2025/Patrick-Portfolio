@@ -40,6 +40,7 @@ const FOREX_PAIRS = [
   { symbol: "USD/CHF", from: "USD", to: "CHF", name: "US Dollar / Swiss Franc" },
   { symbol: "AUD/USD", from: "AUD", to: "USD", name: "Australian Dollar / US Dollar" },
   { symbol: "USD/CAD", from: "USD", to: "CAD", name: "US Dollar / Canadian Dollar" },
+  { symbol: "XAU/USD", from: "XAU", to: "USD", name: "Gold / US Dollar" },
 ];
 
 const TIMEFRAMES = [
