@@ -866,8 +866,8 @@ function App() {
               </div>
               
               {chartData?.demo_mode && (
-                <span className="px-2 py-1 rounded text-xs font-medium bg-orange-500/20 text-orange-400 border border-orange-500/50">
-                  DEMO DATA
+                <span className="px-2 py-1 rounded text-xs font-medium bg-orange-500/20 text-orange-400 border border-orange-500/50" title="Historical data is simulated, prices are live">
+                  DEMO CHART
                 </span>
               )}
             </div>
