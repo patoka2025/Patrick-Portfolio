@@ -1024,7 +1024,7 @@ async def get_forex_candles(
                 "USD": {"JPY": 149.50, "CHF": 0.8850, "CAD": 1.3650},
                 "AUD": {"USD": 0.6250},
                 "NZD": {"USD": 0.5650},
-                "XAU": {"USD": 2650.00},  # Gold price per ounce
+                "XAU": {"USD": 4608.36},  # Gold price per ounce
             }
             base_price = demo_rates.get(from_sym, {}).get(to_sym, 1.0)
             current_live_price = base_price  # Use fallback as live price too
