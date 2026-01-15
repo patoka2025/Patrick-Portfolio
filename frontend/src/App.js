@@ -990,7 +990,7 @@ function App() {
                 <div>
                   <label className="text-xs text-gray-400 mb-1 block">Entry Price</label>
                   <div className="bg-gray-700 rounded-lg px-3 py-2 text-white font-mono">
-                    {currentPrice?.toFixed(selectedPair.symbol.includes("JPY") ? 3 : 5) || "--"}
+                    {currentPrice?.toFixed(getDecimalPlaces(selectedPair.symbol)) || "--"}
                   </div>
                 </div>
                 
