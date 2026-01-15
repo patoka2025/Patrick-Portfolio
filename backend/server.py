@@ -960,14 +960,19 @@ async def get_exchange_rate(from_symbol: str, to_symbol: str):
     if rate:
         return rate
     
-    # Return demo rate if API fails
+    # Return fallback rate if API fails
     demo_rates = {
-        "EUR/USD": 1.0850,
-        "GBP/USD": 1.2650,
-        "USD/JPY": 149.50,
-        "USD/CHF": 0.8850,
-        "AUD/USD": 0.6550,
-        "USD/CAD": 1.3450,
+        "EUR": {"USD": 1.16049},
+        "GBP": {"USD": 1.33775},
+        "USD": {"JPY": 158.66, "CHF": 0.8035, "CAD": 1.3895},
+        "AUD": {"USD": 0.6700},
+        "NZD": {"USD": 0.5740},
+        "XAU": {"USD": 4611.18},
+    }
+    
+    from_sym = from_symbol.upper()
+    to_sym = to_symbol.upper()
+    base_rate = demo_rates.get(from_sym, {}).get(to_sym, 1.0)
     }
     
     pair = f"{from_symbol}/{to_symbol}".upper()
