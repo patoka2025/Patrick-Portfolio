@@ -973,15 +973,11 @@ async def get_exchange_rate(from_symbol: str, to_symbol: str):
     from_sym = from_symbol.upper()
     to_sym = to_symbol.upper()
     base_rate = demo_rates.get(from_sym, {}).get(to_sym, 1.0)
-    }
-    
-    pair = f"{from_symbol}/{to_symbol}".upper()
-    base_rate = demo_rates.get(pair, 1.0)
     
     return {
-        "from": from_symbol.upper(),
-        "to": to_symbol.upper(),
-        "rate": base_rate + (np.random.random() - 0.5) * 0.001,
+        "from": from_sym,
+        "to": to_sym,
+        "rate": base_rate,
         "bid": base_rate - 0.0002,
         "ask": base_rate + 0.0002,
         "timestamp": datetime.now(timezone.utc).isoformat(),
