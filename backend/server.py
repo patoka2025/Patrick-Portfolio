@@ -54,6 +54,7 @@ FOREX_PAIRS = [
     {"symbol": "USD/CAD", "from": "USD", "to": "CAD", "name": "US Dollar / Canadian Dollar"},
     {"symbol": "NZD/USD", "from": "NZD", "to": "USD", "name": "New Zealand Dollar / US Dollar"},
     {"symbol": "EUR/GBP", "from": "EUR", "to": "GBP", "name": "Euro / British Pound"},
+    {"symbol": "XAU/USD", "from": "XAU", "to": "USD", "name": "Gold / US Dollar"},
 ]
 
 
