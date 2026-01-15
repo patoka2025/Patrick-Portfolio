@@ -720,13 +720,31 @@ function App() {
     fetchSignals();
     fetchAnalytics();
     
-    // Auto-refresh every 60 seconds
-    const interval = setInterval(() => {
+    // Auto-refresh chart every 30 seconds
+    const chartInterval = setInterval(() => {
       fetchChartData();
-    }, 60000);
+    }, 30000);
     
-    return () => clearInterval(interval);
-  }, [fetchChartData, fetchSignals, fetchAnalytics]);
+    // Fetch live price every 10 seconds for faster updates
+    const priceInterval = setInterval(async () => {
+      try {
+        const response = await axios.get(
+          `${API}/forex/rate/${selectedPair.from}/${selectedPair.to}`
+        );
+        if (response.data?.rate) {
+          // Update chartData with new live price
+          setChartData(prev => prev ? { ...prev, live_price: response.data.rate } : prev);
+        }
+      } catch (error) {
+        console.error("Error fetching live price:", error);
+      }
+    }, 10000);
+    
+    return () => {
+      clearInterval(chartInterval);
+      clearInterval(priceInterval);
+    };
+  }, [fetchChartData, fetchSignals, fetchAnalytics, selectedPair]);
 
   const handleCreateSignal = async () => {
     if (!currentPrice) return;
