@@ -665,6 +665,8 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [chartLoading, setChartLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("signals");
+  const [priceFlash, setPriceFlash] = useState(false);
+  const [lastPrice, setLastPrice] = useState(null);
   
   // Signal creation form
   const [signalForm, setSignalForm] = useState({
@@ -675,6 +677,15 @@ function App() {
 
   // Use live price if available, otherwise fallback to last candle close
   const currentPrice = chartData?.live_price || chartData?.candles?.[chartData.candles.length - 1]?.close;
+  
+  // Flash effect when price changes
+  useEffect(() => {
+    if (currentPrice && lastPrice && currentPrice !== lastPrice) {
+      setPriceFlash(true);
+      setTimeout(() => setPriceFlash(false), 500);
+    }
+    setLastPrice(currentPrice);
+  }, [currentPrice, lastPrice]);
   
   // Helper function to get decimal places based on pair
   const getDecimalPlaces = (symbol) => {
