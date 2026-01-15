@@ -789,7 +789,7 @@ function App() {
                 <div className="w-8 h-8 bg-gradient-to-r from-indigo-500 to-purple-500 rounded-lg flex items-center justify-center">
                   <span className="text-lg">📈</span>
                 </div>
-                <span className="font-bold text-lg">Forex Signal Pro</span>
+                <span className="font-bold text-lg">PatrickForexSignal</span>
               </div>
               
               {/* Pair Selector */}
