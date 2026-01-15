@@ -875,8 +875,18 @@ function App() {
             <div className="flex items-center gap-4">
               {/* Current Price */}
               <div className="text-right">
-                <div className="text-xs text-gray-400">{selectedPair.symbol}</div>
-                <div className="text-xl font-bold text-white font-mono" data-testid="current-price">
+                <div className="text-xs text-gray-400 flex items-center gap-1">
+                  {selectedPair.symbol}
+                  <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" title="Live"></span>
+                </div>
+                <div 
+                  className={`text-xl font-bold font-mono transition-all duration-300 ${
+                    priceFlash 
+                      ? (currentPrice > lastPrice ? 'text-green-400 scale-110' : 'text-red-400 scale-110')
+                      : 'text-white'
+                  }`} 
+                  data-testid="current-price"
+                >
                   {currentPrice?.toFixed(getDecimalPlaces(selectedPair.symbol)) || "--"}
                 </div>
               </div>
