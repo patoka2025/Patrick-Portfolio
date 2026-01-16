@@ -31,6 +31,10 @@ ALPHA_VANTAGE_BASE_URL = "https://www.alphavantage.co/query"
 rate_cache = {}
 CACHE_DURATION_SECONDS = 15  # Cache rates for 15 seconds for faster updates
 
+# Cache for demo candles (so historical candles don't change)
+candle_cache = {}
+CANDLE_CACHE_DURATION = 3600  # Cache candles for 1 hour
+
 # Create the main app without a prefix
 app = FastAPI()
 
