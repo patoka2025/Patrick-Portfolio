@@ -885,39 +885,41 @@ async def get_realtime_rate(from_symbol: str, to_symbol: str) -> Optional[dict]:
         return None
 
 
-def generate_demo_candles(base_price: float, count: int = 200, interval_minutes: int = 60) -> List[ForexCandle]:
-    """Generate demo candles ending EXACTLY at the real current price"""
+def generate_historical_candles(base_price: float, count: int = 200, interval_minutes: int = 60) -> List[ForexCandle]:
+    """Generate fixed historical candles (these won't change once created)"""
     candles = []
     now = datetime.now(timezone.utc)
     
-    # We want the LAST candle to close at base_price (the real current price)
-    # Work backwards to generate historical prices
+    # Round to the nearest interval to keep candle times consistent
+    minutes_since_midnight = now.hour * 60 + now.minute
+    rounded_minutes = (minutes_since_midnight // interval_minutes) * interval_minutes
+    base_time = now.replace(hour=rounded_minutes // 60, minute=rounded_minutes % 60, second=0, microsecond=0)
     
-    # Generate close prices - last one is the real price, work backwards
-    close_prices = [base_price]  # Last candle closes at real price
+    # Generate close prices working backwards from base_price
+    close_prices = [base_price]
     price = base_price
     
     for i in range(count - 1):
         # Random walk backwards with small changes
-        change = (np.random.random() - 0.5) * (base_price * 0.0012)  # ~12 pips variation
-        price = price - change  # Subtract because we're going backwards
-        close_prices.insert(0, price)  # Insert at beginning
+        change = (np.random.random() - 0.5) * (base_price * 0.0012)
+        price = price - change
+        close_prices.insert(0, price)
     
     # Generate candles in chronological order
     for i in range(count):
-        timestamp = now - timedelta(minutes=(count - 1 - i) * interval_minutes)
+        timestamp = base_time - timedelta(minutes=(count - 1 - i) * interval_minutes)
         unix_time = int(timestamp.timestamp())
         
         close = close_prices[i]
         
-        # Open is previous close (or current close for first candle)
+        # Open is previous close (or random for first candle)
         if i == 0:
             open_p = close + (np.random.random() - 0.5) * (base_price * 0.0005)
         else:
             open_p = close_prices[i - 1]
         
         # Generate high/low
-        volatility = base_price * 0.0006  # ~6 pips
+        volatility = base_price * 0.0006
         high = max(open_p, close) + np.random.random() * volatility
         low = min(open_p, close) - np.random.random() * volatility
         
@@ -930,16 +932,47 @@ def generate_demo_candles(base_price: float, count: int = 200, interval_minutes:
             volume=0
         ))
     
-    # Ensure the very last candle closes EXACTLY at base_price
-    if candles:
-        candles[-1] = ForexCandle(
-            time=candles[-1].time,
-            open=candles[-1].open,
-            high=max(candles[-1].high, base_price),
-            low=min(candles[-1].low, base_price),
-            close=round(base_price, 5),
-            volume=0
-        )
+    return candles
+
+
+def get_cached_candles(symbol: str, interval: str, base_price: float, count: int = 200) -> List[ForexCandle]:
+    """Get cached candles or generate new ones. Only the last candle updates with live price."""
+    global candle_cache
+    
+    cache_key = f"{symbol}_{interval}"
+    current_time = datetime.now(timezone.utc).timestamp()
+    
+    interval_minutes = {
+        "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440
+    }.get(interval, 60)
+    
+    # Check if we have cached candles
+    if cache_key in candle_cache:
+        cached_candles, cached_time, cached_base_price = candle_cache[cache_key]
+        
+        # Check if cache is still valid (within cache duration)
+        if current_time - cached_time < CANDLE_CACHE_DURATION:
+            # Return cached candles but update the last candle with current live price
+            candles = [ForexCandle(**c.model_dump()) for c in cached_candles]  # Deep copy
+            
+            if candles and base_price:
+                last_candle = candles[-1]
+                # Update last candle's close to current live price
+                # Also update high/low if price moved beyond them
+                candles[-1] = ForexCandle(
+                    time=last_candle.time,
+                    open=last_candle.open,
+                    high=max(last_candle.high, base_price),
+                    low=min(last_candle.low, base_price),
+                    close=round(base_price, 5),
+                    volume=0
+                )
+            
+            return candles
+    
+    # Generate new candles and cache them
+    candles = generate_historical_candles(base_price, count, interval_minutes)
+    candle_cache[cache_key] = (candles, current_time, base_price)
     
     return candles
 
