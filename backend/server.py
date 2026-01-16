@@ -1068,11 +1068,9 @@ async def get_forex_candles(
             current_live_price = base_price  # Use fallback as live price too
             logger.warning(f"Using fallback rate for {from_sym}/{to_sym}: {base_price}")
         
-        interval_minutes = {
-            "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440
-        }.get(interval, 60)
-        
-        candles = generate_demo_candles(base_price, 200, interval_minutes)
+        # Use cached candles - only the last candle will update with live price
+        symbol = f"{from_sym}/{to_sym}"
+        candles = get_cached_candles(symbol, interval, base_price, 200)
     
     if not candles:
         raise HTTPException(status_code=404, detail="No data available")
