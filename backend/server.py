@@ -35,6 +35,9 @@ CACHE_DURATION_SECONDS = 15  # Cache rates for 15 seconds for faster updates
 candle_cache = {}
 CANDLE_CACHE_DURATION = 3600  # Cache candles for 1 hour
 
+# Price history tracking for trend alignment
+price_history_tracker = {}  # Tracks recent prices to determine trend
+
 # Create the main app without a prefix
 app = FastAPI()
 
