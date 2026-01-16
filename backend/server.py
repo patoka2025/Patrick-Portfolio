@@ -888,8 +888,46 @@ async def get_realtime_rate(from_symbol: str, to_symbol: str) -> Optional[dict]:
         return None
 
 
-def generate_historical_candles(base_price: float, count: int = 200, interval_minutes: int = 60) -> List[ForexCandle]:
-    """Generate fixed historical candles (these won't change once created)"""
+def track_price_movement(symbol: str, current_price: float) -> dict:
+    """Track price movements to determine trend direction"""
+    global price_history_tracker
+    
+    current_time = datetime.now(timezone.utc).timestamp()
+    
+    if symbol not in price_history_tracker:
+        price_history_tracker[symbol] = {
+            "prices": [(current_time, current_price)],
+            "initial_price": current_price,
+            "trend": "neutral"
+        }
+    else:
+        tracker = price_history_tracker[symbol]
+        tracker["prices"].append((current_time, current_price))
+        
+        # Keep only last 60 price points (about 10 minutes of data)
+        if len(tracker["prices"]) > 60:
+            tracker["prices"] = tracker["prices"][-60:]
+        
+        # Determine trend based on price movement
+        if len(tracker["prices"]) >= 3:
+            recent_prices = [p[1] for p in tracker["prices"][-10:]]
+            avg_recent = np.mean(recent_prices[-5:]) if len(recent_prices) >= 5 else recent_prices[-1]
+            avg_older = np.mean(recent_prices[:5]) if len(recent_prices) >= 5 else recent_prices[0]
+            
+            price_change = (avg_recent - avg_older) / avg_older * 100
+            
+            if price_change > 0.01:  # 0.01% threshold
+                tracker["trend"] = "bullish"
+            elif price_change < -0.01:
+                tracker["trend"] = "bearish"
+            else:
+                tracker["trend"] = "neutral"
+    
+    return price_history_tracker[symbol]
+
+
+def generate_historical_candles(base_price: float, count: int = 200, interval_minutes: int = 60, trend: str = "neutral") -> List[ForexCandle]:
+    """Generate historical candles that align with the current price and trend"""
     candles = []
     now = datetime.now(timezone.utc)
     
@@ -898,13 +936,23 @@ def generate_historical_candles(base_price: float, count: int = 200, interval_mi
     rounded_minutes = (minutes_since_midnight // interval_minutes) * interval_minutes
     base_time = now.replace(hour=rounded_minutes // 60, minute=rounded_minutes % 60, second=0, microsecond=0)
     
+    # Determine trend bias for candle generation
+    if trend == "bullish":
+        trend_bias = 0.52  # Slight upward bias
+    elif trend == "bearish":
+        trend_bias = 0.48  # Slight downward bias
+    else:
+        trend_bias = 0.50  # Neutral
+    
     # Generate close prices working backwards from base_price
     close_prices = [base_price]
     price = base_price
     
     for i in range(count - 1):
-        # Random walk backwards with small changes
-        change = (np.random.random() - 0.5) * (base_price * 0.0012)
+        # Random walk backwards with trend consideration
+        # Going backwards, so reverse the bias
+        backward_bias = 1 - trend_bias
+        change = (np.random.random() - backward_bias) * (base_price * 0.0010)
         price = price - change
         close_prices.insert(0, price)
     
@@ -915,16 +963,22 @@ def generate_historical_candles(base_price: float, count: int = 200, interval_mi
         
         close = close_prices[i]
         
-        # Open is previous close (or random for first candle)
+        # Open is previous close (or slightly offset for first candle)
         if i == 0:
-            open_p = close + (np.random.random() - 0.5) * (base_price * 0.0005)
+            open_p = close + (np.random.random() - 0.5) * (base_price * 0.0003)
         else:
             open_p = close_prices[i - 1]
         
-        # Generate high/low
-        volatility = base_price * 0.0006
-        high = max(open_p, close) + np.random.random() * volatility
-        low = min(open_p, close) - np.random.random() * volatility
+        # Generate high/low based on candle direction
+        volatility = base_price * 0.0005
+        is_bullish = close > open_p
+        
+        if is_bullish:
+            high = close + np.random.random() * volatility * 0.5
+            low = open_p - np.random.random() * volatility * 0.5
+        else:
+            high = open_p + np.random.random() * volatility * 0.5
+            low = close - np.random.random() * volatility * 0.5
         
         candles.append(ForexCandle(
             time=unix_time,
@@ -939,7 +993,7 @@ def generate_historical_candles(base_price: float, count: int = 200, interval_mi
 
 
 def get_cached_candles(symbol: str, interval: str, base_price: float, count: int = 200) -> List[ForexCandle]:
-    """Get cached candles or generate new ones. Only the last candle updates with live price."""
+    """Get cached candles with live price alignment. Updates last candles to match live movement."""
     global candle_cache
     
     cache_key = f"{symbol}_{interval}"
@@ -949,32 +1003,61 @@ def get_cached_candles(symbol: str, interval: str, base_price: float, count: int
         "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440
     }.get(interval, 60)
     
+    # Track current price movement
+    price_tracker = track_price_movement(symbol, base_price)
+    current_trend = price_tracker.get("trend", "neutral")
+    
     # Check if we have cached candles
     if cache_key in candle_cache:
         cached_candles, cached_time, cached_base_price = candle_cache[cache_key]
         
-        # Check if cache is still valid (within cache duration)
+        # Check if cache is still valid
         if current_time - cached_time < CANDLE_CACHE_DURATION:
-            # Return cached candles but update the last candle with current live price
-            candles = [ForexCandle(**c.model_dump()) for c in cached_candles]  # Deep copy
+            # Deep copy cached candles
+            candles = [ForexCandle(**c.model_dump()) for c in cached_candles]
             
             if candles and base_price:
-                last_candle = candles[-1]
-                # Update last candle's close to current live price
-                # Also update high/low if price moved beyond them
-                candles[-1] = ForexCandle(
-                    time=last_candle.time,
-                    open=last_candle.open,
-                    high=max(last_candle.high, base_price),
-                    low=min(last_candle.low, base_price),
-                    close=round(base_price, 5),
-                    volume=0
-                )
+                # Calculate price change from cached base
+                price_change = base_price - cached_base_price
+                price_change_pct = price_change / cached_base_price if cached_base_price else 0
+                
+                # Update last few candles to reflect live price movement
+                # This creates smooth transition to current price
+                num_candles_to_adjust = min(5, len(candles))
+                
+                for i in range(num_candles_to_adjust):
+                    idx = len(candles) - 1 - i
+                    candle = candles[idx]
+                    
+                    # Adjustment factor: strongest on last candle, weaker on earlier ones
+                    adjustment_factor = (num_candles_to_adjust - i) / num_candles_to_adjust
+                    price_adjustment = price_change * adjustment_factor * 0.3
+                    
+                    if i == 0:
+                        # Last candle: set close to exact live price
+                        new_close = base_price
+                        new_open = candle.open + price_adjustment * 0.5
+                    else:
+                        # Earlier candles: gradual adjustment
+                        new_close = candle.close + price_adjustment
+                        new_open = candle.open + price_adjustment * 0.5
+                    
+                    new_high = max(candle.high + price_adjustment * 0.3, new_open, new_close)
+                    new_low = min(candle.low + price_adjustment * 0.3, new_open, new_close)
+                    
+                    candles[idx] = ForexCandle(
+                        time=candle.time,
+                        open=round(new_open, 5),
+                        high=round(new_high, 5),
+                        low=round(new_low, 5),
+                        close=round(new_close, 5),
+                        volume=0
+                    )
             
             return candles
     
-    # Generate new candles and cache them
-    candles = generate_historical_candles(base_price, count, interval_minutes)
+    # Generate new candles with current trend
+    candles = generate_historical_candles(base_price, count, interval_minutes, current_trend)
     candle_cache[cache_key] = (candles, current_time, base_price)
     
     return candles
