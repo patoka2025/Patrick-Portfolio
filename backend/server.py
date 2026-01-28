@@ -287,58 +287,73 @@ def calculate_stochastic(highs: List[float], lows: List[float], closes: List[flo
     
     return k_values, d_values
 
-def generate_forex_data(pair: str, timeframe: str = "1H", num_candles: int = 100) -> List[dict]:
-    """Generate realistic forex candle data"""
-    base_prices = {
-        "EUR/USD": 1.0850, "GBP/USD": 1.2650, "USD/JPY": 149.50,
-        "USD/CHF": 0.8750, "AUD/USD": 0.6550, "USD/CAD": 1.3550,
-        "NZD/USD": 0.6050, "EUR/GBP": 0.8580
-    }
+async def generate_forex_data(pair: str, timeframe: str = "1H", num_candles: int = 100, live_rate: float = None) -> List[dict]:
+    """Generate realistic forex candle data based on live rates"""
     
-    volatility = {
-        "EUR/USD": 0.0008, "GBP/USD": 0.0012, "USD/JPY": 0.15,
-        "USD/CHF": 0.0008, "AUD/USD": 0.0010, "USD/CAD": 0.0009,
-        "NZD/USD": 0.0010, "EUR/GBP": 0.0007
-    }
+    # Use live rate if provided, otherwise use default
+    if live_rate is None:
+        rates = await fetch_live_forex_rates()
+        live_rate = rates.get(pair, 1.0)
+    
+    vol = get_pair_volatility(pair)
     
     timeframe_minutes = {
         "1M": 1, "5M": 5, "15M": 15, "1H": 60, "4H": 240, "1D": 1440
     }
     
-    base_price = base_prices.get(pair, 1.0)
-    vol = volatility.get(pair, 0.001)
     minutes = timeframe_minutes.get(timeframe, 60)
     
     candles = []
-    current_price = base_price
+    # Start from a price slightly in the past and work towards current live rate
     current_time = datetime.now(timezone.utc) - timedelta(minutes=minutes * num_candles)
     
-    # Add trend component
-    trend = random.choice([-1, 1]) * random.uniform(0.0001, 0.0003)
+    # Calculate starting price (work backwards from live rate)
+    # Add some random drift to make it look realistic
+    total_drift = random.uniform(-0.01, 0.01) * live_rate
+    start_price = live_rate - total_drift
+    current_price = start_price
+    
+    # Calculate the drift per candle to reach the live rate
+    drift_per_candle = total_drift / num_candles
     
     for i in range(num_candles):
-        # Random walk with trend
-        change = random.gauss(trend, vol)
+        # Add trend component towards live rate
+        trend = drift_per_candle + random.gauss(0, vol * 0.5)
+        
         open_price = current_price
-        close_price = open_price + change
-        high_price = max(open_price, close_price) + random.uniform(0, vol)
-        low_price = min(open_price, close_price) - random.uniform(0, vol)
+        
+        # Random walk within the candle
+        intra_candle_moves = [random.gauss(0, vol) for _ in range(4)]
+        high_move = max(intra_candle_moves) + abs(random.gauss(0, vol * 0.5))
+        low_move = min(intra_candle_moves) - abs(random.gauss(0, vol * 0.5))
+        
+        close_price = open_price + trend + random.gauss(0, vol)
+        high_price = max(open_price, close_price) + high_move
+        low_price = min(open_price, close_price) + low_move
+        
+        # Ensure high > low
+        if high_price <= low_price:
+            high_price = max(open_price, close_price) + abs(vol)
+            low_price = min(open_price, close_price) - abs(vol)
+        
+        # Round based on pair type
+        decimals = 2 if "JPY" in pair else 5
         
         candles.append({
             "time": current_time.isoformat(),
-            "open": round(open_price, 5),
-            "high": round(high_price, 5),
-            "low": round(low_price, 5),
-            "close": round(close_price, 5),
+            "open": round(open_price, decimals),
+            "high": round(high_price, decimals),
+            "low": round(low_price, decimals),
+            "close": round(close_price, decimals),
             "volume": random.randint(1000, 10000)
         })
         
         current_price = close_price
         current_time += timedelta(minutes=minutes)
-        
-        # Occasionally change trend
-        if random.random() < 0.05:
-            trend = random.choice([-1, 1]) * random.uniform(0.0001, 0.0003)
+    
+    # Ensure the last candle's close is very close to the live rate
+    if candles:
+        candles[-1]["close"] = round(live_rate, 2 if "JPY" in pair else 5)
     
     return candles
 
