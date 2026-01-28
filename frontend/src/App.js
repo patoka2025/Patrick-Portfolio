@@ -65,69 +65,53 @@ const TIMEFRAMES = [
 const CandlestickChart = ({ data, bollingerData }) => {
   const chartContainerRef = useRef(null);
   const chartRef = useRef(null);
-  const candleSeriesRef = useRef(null);
-  const bbUpperRef = useRef(null);
-  const bbMiddleRef = useRef(null);
-  const bbLowerRef = useRef(null);
 
   useEffect(() => {
     if (!chartContainerRef.current || !data || data.length === 0) return;
 
-    // Create chart only once
-    if (!chartRef.current) {
-      chartRef.current = createChart(chartContainerRef.current, {
-        layout: {
-          background: { type: ColorType.Solid, color: "#111827" },
-          textColor: "#9ca3af",
-        },
-        grid: {
-          vertLines: { color: "#1f2937" },
-          horzLines: { color: "#1f2937" },
-        },
-        width: chartContainerRef.current.clientWidth,
-        height: 350,
-        crosshair: {
-          mode: 1,
-        },
-        rightPriceScale: {
-          borderColor: "#374151",
-        },
-        timeScale: {
-          borderColor: "#374151",
-          timeVisible: true,
-          secondsVisible: false,
-        },
-      });
-
-      // Add candlestick series
-      candleSeriesRef.current = chartRef.current.addCandlestickSeries({
-        upColor: "#22c55e",
-        downColor: "#ef4444",
-        borderDownColor: "#ef4444",
-        borderUpColor: "#22c55e",
-        wickDownColor: "#ef4444",
-        wickUpColor: "#22c55e",
-      });
-
-      // Add Bollinger Bands lines
-      bbUpperRef.current = chartRef.current.addLineSeries({
-        color: "#8b5cf6",
-        lineWidth: 1,
-        lineStyle: 0,
-      });
-
-      bbMiddleRef.current = chartRef.current.addLineSeries({
-        color: "#a78bfa",
-        lineWidth: 1,
-        lineStyle: 2, // Dashed
-      });
-
-      bbLowerRef.current = chartRef.current.addLineSeries({
-        color: "#8b5cf6",
-        lineWidth: 1,
-        lineStyle: 0,
-      });
+    // Remove existing chart
+    if (chartRef.current) {
+      chartRef.current.remove();
+      chartRef.current = null;
     }
+
+    // Create new chart
+    const chart = createChart(chartContainerRef.current, {
+      layout: {
+        background: { type: ColorType.Solid, color: "#111827" },
+        textColor: "#9ca3af",
+      },
+      grid: {
+        vertLines: { color: "#1f2937" },
+        horzLines: { color: "#1f2937" },
+      },
+      width: chartContainerRef.current.clientWidth,
+      height: 350,
+      crosshair: {
+        mode: 1,
+      },
+      rightPriceScale: {
+        borderColor: "#374151",
+      },
+      timeScale: {
+        borderColor: "#374151",
+        timeVisible: true,
+        secondsVisible: false,
+      },
+    });
+
+    chartRef.current = chart;
+
+    // Add candlestick series
+    const candleSeries = chart.addSeries({
+      type: 'Candlestick',
+      upColor: "#22c55e",
+      downColor: "#ef4444",
+      borderDownColor: "#ef4444",
+      borderUpColor: "#22c55e",
+      wickDownColor: "#ef4444",
+      wickUpColor: "#22c55e",
+    });
 
     // Format candle data
     const candleData = data.map((candle) => ({
@@ -138,33 +122,51 @@ const CandlestickChart = ({ data, bollingerData }) => {
       close: candle.close,
     }));
 
-    // Update candle data
-    candleSeriesRef.current.setData(candleData);
+    candleSeries.setData(candleData);
 
-    // Update Bollinger Bands data
+    // Add Bollinger Bands
     if (bollingerData && bollingerData.length > 0) {
+      const bbUpperSeries = chart.addSeries({
+        type: 'Line',
+        color: "#8b5cf6",
+        lineWidth: 1,
+      });
+
+      const bbMiddleSeries = chart.addSeries({
+        type: 'Line',
+        color: "#a78bfa",
+        lineWidth: 1,
+        lineStyle: 2,
+      });
+
+      const bbLowerSeries = chart.addSeries({
+        type: 'Line',
+        color: "#8b5cf6",
+        lineWidth: 1,
+      });
+
       const bbUpperData = bollingerData.map((bb, i) => ({
         time: candleData[i]?.time,
         value: bb.upper,
-      })).filter(d => d.time);
+      })).filter(d => d.time && d.value);
 
       const bbMiddleData = bollingerData.map((bb, i) => ({
         time: candleData[i]?.time,
         value: bb.middle,
-      })).filter(d => d.time);
+      })).filter(d => d.time && d.value);
 
       const bbLowerData = bollingerData.map((bb, i) => ({
         time: candleData[i]?.time,
         value: bb.lower,
-      })).filter(d => d.time);
+      })).filter(d => d.time && d.value);
 
-      bbUpperRef.current.setData(bbUpperData);
-      bbMiddleRef.current.setData(bbMiddleData);
-      bbLowerRef.current.setData(bbLowerData);
+      bbUpperSeries.setData(bbUpperData);
+      bbMiddleSeries.setData(bbMiddleData);
+      bbLowerSeries.setData(bbLowerData);
     }
 
     // Fit content
-    chartRef.current.timeScale().fitContent();
+    chart.timeScale().fitContent();
 
     // Handle resize
     const handleResize = () => {
@@ -179,22 +181,12 @@ const CandlestickChart = ({ data, bollingerData }) => {
 
     return () => {
       window.removeEventListener("resize", handleResize);
-    };
-  }, [data, bollingerData]);
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
       if (chartRef.current) {
         chartRef.current.remove();
         chartRef.current = null;
-        candleSeriesRef.current = null;
-        bbUpperRef.current = null;
-        bbMiddleRef.current = null;
-        bbLowerRef.current = null;
       }
     };
-  }, []);
+  }, [data, bollingerData]);
 
   return <div ref={chartContainerRef} style={{ width: "100%", height: "350px" }} />;
 };
