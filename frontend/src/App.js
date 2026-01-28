@@ -539,14 +539,19 @@ function App() {
 
           <div className="flex items-center gap-6">
             <div className="text-right">
-              <div className="text-xs text-gray-400 flex items-center gap-1">
+              <div className="text-xs text-gray-400 flex items-center gap-2">
                 {selectedPair}
-                <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
+                <span className="flex items-center gap-1 bg-green-500/20 text-green-400 px-2 py-0.5 rounded text-[10px] font-semibold">
+                  <span className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
+                  LIVE
+                </span>
               </div>
-              <div className="text-2xl font-bold" data-testid="current-price">
-                {currentPrice.toFixed(5)}
+              <div className="text-2xl font-bold font-mono" data-testid="current-price">
+                {liveRate ? (selectedPair.includes("JPY") ? liveRate.toFixed(3) : liveRate.toFixed(5)) : currentPrice.toFixed(5)}
               </div>
-              <div className="text-xs text-gray-500">Updates every 10-15s</div>
+              <div className="text-xs text-gray-500">
+                {lastUpdate ? `Updated ${Math.floor((Date.now() - lastUpdate) / 1000)}s ago` : "Updates every 10s"}
+              </div>
             </div>
 
             <div className="flex gap-4">
