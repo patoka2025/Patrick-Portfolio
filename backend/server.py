@@ -37,28 +37,32 @@ CURRENCY_PAIRS = [
 # Cache for live forex rates
 live_rates_cache: Dict[str, dict] = {}
 cache_timestamp: datetime = None
-CACHE_DURATION = timedelta(seconds=15)  # Refresh every 15 seconds
+CACHE_DURATION = timedelta(seconds=10)  # Refresh every 10 seconds
 
-# Alpha Vantage API Key
-ALPHA_VANTAGE_API_KEY = os.environ.get('ALPHA_VANTAGE_API_KEY', '')
+# Twelve Data API Key
+TWELVE_DATA_API_KEY = os.environ.get('TWELVE_DATA_API_KEY', '')
 
-async def fetch_single_forex_rate(client: httpx.AsyncClient, from_currency: str, to_currency: str) -> float:
-    """Fetch a single forex rate from Alpha Vantage"""
+async def fetch_single_forex_rate(client: httpx.AsyncClient, pair: str) -> float:
+    """Fetch a single forex rate from Twelve Data"""
     try:
-        url = f"https://www.alphavantage.co/query?function=CURRENCY_EXCHANGE_RATE&from_currency={from_currency}&to_currency={to_currency}&apikey={ALPHA_VANTAGE_API_KEY}"
+        # Twelve Data uses format like EUR/USD
+        symbol = pair.replace("/", "")  # EURUSD format for some endpoints
+        url = f"https://api.twelvedata.com/price?symbol={pair}&apikey={TWELVE_DATA_API_KEY}"
         response = await client.get(url)
         if response.status_code == 200:
             data = response.json()
-            if "Realtime Currency Exchange Rate" in data:
-                rate = float(data["Realtime Currency Exchange Rate"]["5. Exchange Rate"])
-                logger.info(f"Fetched {from_currency}/{to_currency}: {rate}")
+            if "price" in data:
+                rate = float(data["price"])
+                logger.info(f"Twelve Data - {pair}: {rate}")
                 return rate
+            elif "code" in data:
+                logger.error(f"Twelve Data error for {pair}: {data.get('message', 'Unknown error')}")
     except Exception as e:
-        logger.error(f"Error fetching {from_currency}/{to_currency}: {e}")
+        logger.error(f"Error fetching {pair}: {e}")
     return None
 
 async def fetch_live_forex_rates() -> Dict[str, float]:
-    """Fetch live forex rates from Alpha Vantage API"""
+    """Fetch live forex rates from Twelve Data API"""
     global live_rates_cache, cache_timestamp
     
     # Return cached data if still valid
@@ -67,33 +71,29 @@ async def fetch_live_forex_rates() -> Dict[str, float]:
     
     rates = {}
     
-    # Define pairs to fetch
-    pairs_to_fetch = [
-        ("EUR", "USD"),
-        ("GBP", "USD"),
-        ("USD", "JPY"),
-        ("USD", "CHF"),
-        ("AUD", "USD"),
-        ("USD", "CAD"),
-        ("NZD", "USD"),
-        ("EUR", "GBP"),
-    ]
-    
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            # Fetch rates sequentially to avoid rate limits (5 calls/min on free tier)
-            for from_curr, to_curr in pairs_to_fetch:
-                pair_name = f"{from_curr}/{to_curr}"
-                rate = await fetch_single_forex_rate(client, from_curr, to_curr)
-                if rate:
-                    rates[pair_name] = rate
-                # Small delay to respect rate limits
-                await asyncio.sleep(0.5)
+            # Fetch all pairs in batch using Twelve Data batch endpoint
+            pairs = ",".join(CURRENCY_PAIRS)
+            url = f"https://api.twelvedata.com/price?symbol={pairs}&apikey={TWELVE_DATA_API_KEY}"
+            
+            response = await client.get(url)
+            if response.status_code == 200:
+                data = response.json()
+                
+                # Handle batch response
+                for pair in CURRENCY_PAIRS:
+                    if pair in data and "price" in data[pair]:
+                        rates[pair] = float(data[pair]["price"])
+                        logger.info(f"Twelve Data - {pair}: {rates[pair]}")
+                    elif isinstance(data, dict) and "price" in data:
+                        # Single pair response
+                        rates[CURRENCY_PAIRS[0]] = float(data["price"])
         
         if rates:
             live_rates_cache = rates
             cache_timestamp = datetime.now(timezone.utc)
-            logger.info(f"Updated live forex rates from Alpha Vantage: {rates}")
+            logger.info(f"Updated live forex rates from Twelve Data: {rates}")
             
     except Exception as e:
         logger.error(f"Error fetching live forex rates: {e}")
