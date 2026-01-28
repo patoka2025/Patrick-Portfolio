@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import "@/App.css";
 import axios from "axios";
+import { createChart, ColorType } from "lightweight-charts";
 import {
   LineChart,
   Line,
