@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import "@/App.css";
 import axios from "axios";
-import { createChart } from "lightweight-charts";
 import {
   LineChart,
   Line,
@@ -13,6 +12,8 @@ import {
   Bar,
   ReferenceLine,
   Area,
+  Cell,
+  Rectangle,
 } from "recharts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
