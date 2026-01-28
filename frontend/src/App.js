@@ -148,11 +148,6 @@ const CandlestickChart = ({ data, bollingerData }) => {
       bbLower: bb.lower,
     };
   });
-      bbUpper: bb.upper,
-      bbMiddle: bb.middle,
-      bbLower: bb.lower,
-    };
-  });
 
   const minPrice = Math.min(...data.map((d) => d.low)) * 0.9998;
   const maxPrice = Math.max(...data.map((d) => d.high)) * 1.0002;
