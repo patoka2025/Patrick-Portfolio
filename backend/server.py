@@ -357,7 +357,7 @@ async def generate_forex_data(pair: str, timeframe: str = "1H", num_candles: int
     
     return candles
 
-def analyze_pair(pair: str, candles: List[dict]) -> dict:
+async def analyze_pair(pair: str, candles: List[dict]) -> dict:
     """Perform technical analysis on a currency pair"""
     closes = [c["close"] for c in candles]
     highs = [c["high"] for c in candles]
