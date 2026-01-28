@@ -572,14 +572,24 @@ async def root():
 async def get_pairs():
     return {"pairs": CURRENCY_PAIRS}
 
+@api_router.get("/live-rates")
+async def get_live_rates():
+    """Get current live forex rates"""
+    rates = await fetch_live_forex_rates()
+    return {"rates": rates, "timestamp": datetime.now(timezone.utc).isoformat()}
+
 @api_router.get("/candles/{pair}")
 async def get_candles(pair: str, timeframe: str = "1H", limit: int = 100):
     pair = pair.replace("-", "/")
     if pair not in CURRENCY_PAIRS:
         raise HTTPException(status_code=404, detail="Currency pair not found")
     
-    candles = generate_forex_data(pair, timeframe, limit)
-    return {"pair": pair, "timeframe": timeframe, "candles": candles}
+    # Get live rate first
+    rates = await fetch_live_forex_rates()
+    live_rate = rates.get(pair)
+    
+    candles = await generate_forex_data(pair, timeframe, limit, live_rate)
+    return {"pair": pair, "timeframe": timeframe, "candles": candles, "live_rate": live_rate}
 
 @api_router.get("/indicators/{pair}")
 async def get_indicators(pair: str, timeframe: str = "1H"):
@@ -587,7 +597,10 @@ async def get_indicators(pair: str, timeframe: str = "1H"):
     if pair not in CURRENCY_PAIRS:
         raise HTTPException(status_code=404, detail="Currency pair not found")
     
-    candles = generate_forex_data(pair, timeframe, 100)
+    rates = await fetch_live_forex_rates()
+    live_rate = rates.get(pair)
+    
+    candles = await generate_forex_data(pair, timeframe, 100, live_rate)
     closes = [c["close"] for c in candles]
     highs = [c["high"] for c in candles]
     lows = [c["low"] for c in candles]
@@ -601,6 +614,7 @@ async def get_indicators(pair: str, timeframe: str = "1H"):
     
     return {
         "pair": pair,
+        "live_rate": live_rate,
         "rsi": [{"time": t, "value": round(v, 2)} for t, v in zip(times, rsi_values)],
         "macd": [{"time": t, "macd": round(m, 5), "signal": round(s, 5), "histogram": round(h, 5)} 
                  for t, m, s, h in zip(times, macd_line, signal_line, histogram)],
@@ -616,8 +630,12 @@ async def get_analysis(pair: str, timeframe: str = "1H"):
     if pair not in CURRENCY_PAIRS:
         raise HTTPException(status_code=404, detail="Currency pair not found")
     
-    candles = generate_forex_data(pair, timeframe, 100)
-    analysis = analyze_pair(pair, candles)
+    rates = await fetch_live_forex_rates()
+    live_rate = rates.get(pair)
+    
+    candles = await generate_forex_data(pair, timeframe, 100, live_rate)
+    analysis = await analyze_pair(pair, candles)
+    analysis["live_rate"] = live_rate
     return analysis
 
 # Signal CRUD operations
