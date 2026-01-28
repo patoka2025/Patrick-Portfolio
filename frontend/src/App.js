@@ -65,14 +65,14 @@ const TIMEFRAMES = [
 // Custom Candlestick Shape for Recharts
 const Candlestick = (props) => {
   const { x, y, width, height, payload } = props;
-  const { open, close, high, low } = payload;
+  const { open, close, high, low, is_current } = payload;
   
   const isUp = close >= open;
   const color = isUp ? "#22c55e" : "#ef4444";
   
   // Calculate positions
   const candleWidth = Math.max(width * 0.8, 4);
-  const wickWidth = 1;
+  const wickWidth = is_current ? 2 : 1;
   
   const yScale = height / (high - low || 1);
   const candleX = x + (width - candleWidth) / 2;
@@ -87,6 +87,20 @@ const Candlestick = (props) => {
   
   return (
     <g>
+      {/* Glow effect for current candle */}
+      {is_current && (
+        <rect
+          x={candleX - 2}
+          y={bodyTop - 2}
+          width={candleWidth + 4}
+          height={bodyHeight + 4}
+          fill="none"
+          stroke={color}
+          strokeWidth={2}
+          opacity={0.5}
+          rx={2}
+        />
+      )}
       {/* Wick (high to low) */}
       <line
         x1={wickX}
