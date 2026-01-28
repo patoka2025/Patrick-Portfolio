@@ -375,6 +375,8 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState("signals");
   const [activeIndicator, setActiveIndicator] = useState("rsi");
+  const [liveRate, setLiveRate] = useState(null);
+  const [lastUpdate, setLastUpdate] = useState(null);
 
   // Signal form state
   const [signalType, setSignalType] = useState("BUY");
@@ -401,8 +403,17 @@ function App() {
       setAnalysis(analysisRes.data);
       setSignals(signalsRes.data);
       setStats(statsRes.data);
+      
+      // Set live rate from API
+      if (candlesRes.data.live_rate) {
+        setLiveRate(candlesRes.data.live_rate);
+        setLastUpdate(new Date());
+      }
 
-      if (candlesRes.data.candles.length > 0) {
+      if (candlesRes.data.live_rate) {
+        const decimals = selectedPair.includes("JPY") ? 3 : 5;
+        setEntryPrice(candlesRes.data.live_rate.toFixed(decimals));
+      } else if (candlesRes.data.candles.length > 0) {
         setEntryPrice(
           candlesRes.data.candles[candlesRes.data.candles.length - 1].close.toFixed(5)
         );
@@ -415,7 +426,7 @@ function App() {
 
   useEffect(() => {
     fetchData();
-    const interval = setInterval(fetchData, 15000);
+    const interval = setInterval(fetchData, 10000); // Update every 10 seconds for more live feel
     return () => clearInterval(interval);
   }, [fetchData]);
 
