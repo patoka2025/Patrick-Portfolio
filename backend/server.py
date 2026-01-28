@@ -37,10 +37,28 @@ CURRENCY_PAIRS = [
 # Cache for live forex rates
 live_rates_cache: Dict[str, dict] = {}
 cache_timestamp: datetime = None
-CACHE_DURATION = timedelta(seconds=30)  # Refresh every 30 seconds
+CACHE_DURATION = timedelta(seconds=15)  # Refresh every 15 seconds
+
+# Alpha Vantage API Key
+ALPHA_VANTAGE_API_KEY = os.environ.get('ALPHA_VANTAGE_API_KEY', '')
+
+async def fetch_single_forex_rate(client: httpx.AsyncClient, from_currency: str, to_currency: str) -> float:
+    """Fetch a single forex rate from Alpha Vantage"""
+    try:
+        url = f"https://www.alphavantage.co/query?function=CURRENCY_EXCHANGE_RATE&from_currency={from_currency}&to_currency={to_currency}&apikey={ALPHA_VANTAGE_API_KEY}"
+        response = await client.get(url)
+        if response.status_code == 200:
+            data = response.json()
+            if "Realtime Currency Exchange Rate" in data:
+                rate = float(data["Realtime Currency Exchange Rate"]["5. Exchange Rate"])
+                logger.info(f"Fetched {from_currency}/{to_currency}: {rate}")
+                return rate
+    except Exception as e:
+        logger.error(f"Error fetching {from_currency}/{to_currency}: {e}")
+    return None
 
 async def fetch_live_forex_rates() -> Dict[str, float]:
-    """Fetch live forex rates from free API"""
+    """Fetch live forex rates from Alpha Vantage API"""
     global live_rates_cache, cache_timestamp
     
     # Return cached data if still valid
@@ -49,56 +67,33 @@ async def fetch_live_forex_rates() -> Dict[str, float]:
     
     rates = {}
     
+    # Define pairs to fetch
+    pairs_to_fetch = [
+        ("EUR", "USD"),
+        ("GBP", "USD"),
+        ("USD", "JPY"),
+        ("USD", "CHF"),
+        ("AUD", "USD"),
+        ("USD", "CAD"),
+        ("NZD", "USD"),
+        ("EUR", "GBP"),
+    ]
+    
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            # Fetch EUR base rates
-            eur_response = await client.get("https://api.frankfurter.app/latest?from=EUR")
-            if eur_response.status_code == 200:
-                eur_data = eur_response.json()
-                eur_rates = eur_data.get("rates", {})
-                
-                # EUR/USD
-                if "USD" in eur_rates:
-                    rates["EUR/USD"] = eur_rates["USD"]
-                
-                # EUR/GBP
-                if "GBP" in eur_rates:
-                    rates["EUR/GBP"] = eur_rates["GBP"]
-            
-            # Fetch USD base rates for other pairs
-            usd_response = await client.get("https://api.frankfurter.app/latest?from=USD")
-            if usd_response.status_code == 200:
-                usd_data = usd_response.json()
-                usd_rates = usd_data.get("rates", {})
-                
-                # GBP/USD (inverse of USD/GBP)
-                if "GBP" in usd_rates:
-                    rates["GBP/USD"] = 1 / usd_rates["GBP"]
-                
-                # USD/JPY
-                if "JPY" in usd_rates:
-                    rates["USD/JPY"] = usd_rates["JPY"]
-                
-                # USD/CHF
-                if "CHF" in usd_rates:
-                    rates["USD/CHF"] = usd_rates["CHF"]
-                
-                # AUD/USD (inverse of USD/AUD)
-                if "AUD" in usd_rates:
-                    rates["AUD/USD"] = 1 / usd_rates["AUD"]
-                
-                # USD/CAD
-                if "CAD" in usd_rates:
-                    rates["USD/CAD"] = usd_rates["CAD"]
-                
-                # NZD/USD (inverse of USD/NZD)
-                if "NZD" in usd_rates:
-                    rates["NZD/USD"] = 1 / usd_rates["NZD"]
+            # Fetch rates sequentially to avoid rate limits (5 calls/min on free tier)
+            for from_curr, to_curr in pairs_to_fetch:
+                pair_name = f"{from_curr}/{to_curr}"
+                rate = await fetch_single_forex_rate(client, from_curr, to_curr)
+                if rate:
+                    rates[pair_name] = rate
+                # Small delay to respect rate limits
+                await asyncio.sleep(0.5)
         
         if rates:
             live_rates_cache = rates
             cache_timestamp = datetime.now(timezone.utc)
-            logger.info(f"Updated live forex rates: {rates}")
+            logger.info(f"Updated live forex rates from Alpha Vantage: {rates}")
             
     except Exception as e:
         logger.error(f"Error fetching live forex rates: {e}")
