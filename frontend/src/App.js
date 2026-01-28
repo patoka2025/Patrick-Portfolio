@@ -61,7 +61,7 @@ const TIMEFRAMES = [
   { label: "1D", value: "1D" },
 ];
 
-// Candlestick Chart Component using lightweight-charts v4
+// Candlestick Chart Component using lightweight-charts v3
 const CandlestickChart = ({ data, bollingerData }) => {
   const chartContainerRef = useRef(null);
   const chartRef = useRef(null);
@@ -78,7 +78,7 @@ const CandlestickChart = ({ data, bollingerData }) => {
     // Create new chart
     const chart = createChart(chartContainerRef.current, {
       layout: {
-        background: { type: ColorType.Solid, color: "#111827" },
+        backgroundColor: "#111827",
         textColor: "#9ca3af",
       },
       grid: {
@@ -102,7 +102,7 @@ const CandlestickChart = ({ data, bollingerData }) => {
 
     chartRef.current = chart;
 
-    // Add candlestick series using v4 API
+    // Add candlestick series
     const candleSeries = chart.addCandlestickSeries({
       upColor: "#22c55e",
       downColor: "#ef4444",
@@ -112,27 +112,14 @@ const CandlestickChart = ({ data, bollingerData }) => {
       wickUpColor: "#22c55e",
     });
 
-    // Format candle data - ensure unique timestamps and sort ascending
-    const seenTimes = new Set();
-    const candleData = data
-      .map((candle, index) => {
-        // Use index to ensure unique timestamps
-        const baseTime = Math.floor(new Date(candle.time).getTime() / 1000);
-        let time = baseTime;
-        // Ensure unique time by adding index offset if needed
-        while (seenTimes.has(time)) {
-          time += 1;
-        }
-        seenTimes.add(time);
-        return {
-          time,
-          open: candle.open,
-          high: candle.high,
-          low: candle.low,
-          close: candle.close,
-        };
-      })
-      .sort((a, b) => a.time - b.time);
+    // Format candle data with unique timestamps
+    const candleData = data.map((candle, index) => ({
+      time: index, // Use index as time for simplicity
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+    }));
 
     candleSeries.setData(candleData);
 
@@ -155,19 +142,19 @@ const CandlestickChart = ({ data, bollingerData }) => {
       });
 
       const bbUpperData = bollingerData.map((bb, i) => ({
-        time: candleData[i]?.time,
+        time: i,
         value: bb.upper,
-      })).filter(d => d.time && d.value);
+      })).filter(d => d.value);
 
       const bbMiddleData = bollingerData.map((bb, i) => ({
-        time: candleData[i]?.time,
+        time: i,
         value: bb.middle,
-      })).filter(d => d.time && d.value);
+      })).filter(d => d.value);
 
       const bbLowerData = bollingerData.map((bb, i) => ({
-        time: candleData[i]?.time,
+        time: i,
         value: bb.lower,
-      })).filter(d => d.time && d.value);
+      })).filter(d => d.value);
 
       bbUpperSeries.setData(bbUpperData);
       bbMiddleSeries.setData(bbMiddleData);
