@@ -287,72 +287,119 @@ def calculate_stochastic(highs: List[float], lows: List[float], closes: List[flo
     return k_values, d_values
 
 async def generate_forex_data(pair: str, timeframe: str = "1H", num_candles: int = 100, live_rate: float = None) -> List[dict]:
-    """Generate realistic forex candle data based on live rates"""
-    
-    # Use live rate if provided, otherwise use default
-    if live_rate is None:
-        rates = await fetch_live_forex_rates()
-        live_rate = rates.get(pair, 1.0)
-    
-    vol = get_pair_volatility(pair)
+    """Generate realistic forex candle data with fixed historical candles and updating current candle"""
+    global candle_cache, candle_cache_timestamps
     
     timeframe_minutes = {
         "1M": 1, "5M": 5, "15M": 15, "1H": 60, "4H": 240, "1D": 1440
     }
-    
     minutes = timeframe_minutes.get(timeframe, 60)
     
-    candles = []
-    # Start from a price slightly in the past and work towards current live rate
-    current_time = datetime.now(timezone.utc) - timedelta(minutes=minutes * num_candles)
+    # Initialize cache for this pair/timeframe if not exists
+    if pair not in candle_cache:
+        candle_cache[pair] = {}
+        candle_cache_timestamps[pair] = {}
     
-    # Calculate starting price (work backwards from live rate)
-    # Add some random drift to make it look realistic
-    total_drift = random.uniform(-0.01, 0.01) * live_rate
-    start_price = live_rate - total_drift
-    current_price = start_price
+    # Check if we need to generate new historical candles
+    # Only regenerate if cache is empty or if we've moved to a new candle period
+    current_time = datetime.now(timezone.utc)
+    cache_key = f"{pair}_{timeframe}"
     
-    # Calculate the drift per candle to reach the live rate
-    drift_per_candle = total_drift / num_candles
+    need_new_candles = False
+    if timeframe not in candle_cache[pair] or not candle_cache[pair][timeframe]:
+        need_new_candles = True
+    else:
+        # Check if we need to add a new candle (time has moved to next period)
+        last_candle_time = datetime.fromisoformat(candle_cache[pair][timeframe][-1]["time"].replace('Z', '+00:00'))
+        time_since_last = (current_time - last_candle_time).total_seconds() / 60
+        
+        if time_since_last >= minutes:
+            # Need to add new candle(s)
+            need_new_candles = True
     
-    for i in range(num_candles):
-        # Add trend component towards live rate
-        trend = drift_per_candle + random.gauss(0, vol * 0.5)
+    if need_new_candles:
+        # Generate historical candles (these will be fixed)
+        vol = get_pair_volatility(pair)
         
-        open_price = current_price
+        # Use live rate as the ending point
+        if live_rate is None:
+            rates = await fetch_live_forex_rates()
+            live_rate = rates.get(pair, 1.0)
         
-        # Random walk within the candle
-        intra_candle_moves = [random.gauss(0, vol) for _ in range(4)]
-        high_move = max(intra_candle_moves) + abs(random.gauss(0, vol * 0.5))
-        low_move = min(intra_candle_moves) - abs(random.gauss(0, vol * 0.5))
+        candles = []
+        candle_time = current_time - timedelta(minutes=minutes * num_candles)
         
-        close_price = open_price + trend + random.gauss(0, vol)
-        high_price = max(open_price, close_price) + high_move
-        low_price = min(open_price, close_price) + low_move
+        # Start from a price and work towards current
+        total_drift = random.uniform(-0.005, 0.005) * live_rate
+        current_price = live_rate - total_drift
+        drift_per_candle = total_drift / num_candles
         
-        # Ensure high > low
-        if high_price <= low_price:
-            high_price = max(open_price, close_price) + abs(vol)
-            low_price = min(open_price, close_price) - abs(vol)
-        
-        # Round based on pair type
         decimals = 2 if "JPY" in pair else 5
         
+        for i in range(num_candles - 1):  # All except the last (current) candle
+            open_price = current_price
+            
+            # Generate OHLC for this candle
+            change = drift_per_candle + random.gauss(0, vol * 0.5)
+            close_price = open_price + change
+            
+            high_extra = abs(random.gauss(0, vol * 0.3))
+            low_extra = abs(random.gauss(0, vol * 0.3))
+            
+            high_price = max(open_price, close_price) + high_extra
+            low_price = min(open_price, close_price) - low_extra
+            
+            candles.append({
+                "time": candle_time.isoformat(),
+                "open": round(open_price, decimals),
+                "high": round(high_price, decimals),
+                "low": round(low_price, decimals),
+                "close": round(close_price, decimals),
+                "volume": random.randint(1000, 10000),
+                "is_current": False
+            })
+            
+            current_price = close_price
+            candle_time += timedelta(minutes=minutes)
+        
+        # Add the current (live) candle
+        current_candle_open = current_price
         candles.append({
-            "time": current_time.isoformat(),
-            "open": round(open_price, decimals),
-            "high": round(high_price, decimals),
-            "low": round(low_price, decimals),
-            "close": round(close_price, decimals),
-            "volume": random.randint(1000, 10000)
+            "time": candle_time.isoformat(),
+            "open": round(current_candle_open, decimals),
+            "high": round(max(current_candle_open, live_rate) + abs(random.gauss(0, vol * 0.1)), decimals),
+            "low": round(min(current_candle_open, live_rate) - abs(random.gauss(0, vol * 0.1)), decimals),
+            "close": round(live_rate, decimals),
+            "volume": random.randint(500, 3000),
+            "is_current": True
         })
         
-        current_price = close_price
-        current_time += timedelta(minutes=minutes)
-    
-    # Ensure the last candle's close is very close to the live rate
-    if candles:
-        candles[-1]["close"] = round(live_rate, 2 if "JPY" in pair else 5)
+        # Store in cache
+        candle_cache[pair][timeframe] = candles
+        candle_cache_timestamps[pair][timeframe] = current_time
+        
+    else:
+        # Use cached candles but UPDATE ONLY THE CURRENT CANDLE with live price
+        candles = candle_cache[pair][timeframe].copy()
+        
+        if live_rate is None:
+            rates = await fetch_live_forex_rates()
+            live_rate = rates.get(pair, candles[-1]["close"] if candles else 1.0)
+        
+        decimals = 2 if "JPY" in pair else 5
+        
+        # Update only the last (current) candle
+        if candles:
+            current_candle = candles[-1].copy()
+            current_candle["close"] = round(live_rate, decimals)
+            # Update high/low if price moved beyond them
+            current_candle["high"] = round(max(current_candle["high"], live_rate), decimals)
+            current_candle["low"] = round(min(current_candle["low"], live_rate), decimals)
+            current_candle["is_current"] = True
+            candles[-1] = current_candle
+            
+            # Update cache with new current candle
+            candle_cache[pair][timeframe][-1] = current_candle
     
     return candles
 
