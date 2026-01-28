@@ -659,17 +659,29 @@ async def get_single_live_rate(pair: str):
     raise HTTPException(status_code=500, detail="Could not fetch rate")
 
 @api_router.get("/candles/{pair}")
-async def get_candles(pair: str, timeframe: str = "1H", limit: int = 100):
+async def get_candles(pair: str, timeframe: str = "1H", limit: int = 100, refresh: bool = False):
     pair = pair.replace("-", "/")
     if pair not in CURRENCY_PAIRS:
         raise HTTPException(status_code=404, detail="Currency pair not found")
+    
+    # If refresh requested, clear cache for this pair/timeframe
+    if refresh and pair in candle_cache and timeframe in candle_cache.get(pair, {}):
+        del candle_cache[pair][timeframe]
     
     # Get live rate first
     rates = await fetch_live_forex_rates()
     live_rate = rates.get(pair)
     
     candles = await generate_forex_data(pair, timeframe, limit, live_rate)
-    return {"pair": pair, "timeframe": timeframe, "candles": candles, "live_rate": live_rate}
+    
+    # Mark which candle is current
+    return {
+        "pair": pair, 
+        "timeframe": timeframe, 
+        "candles": candles, 
+        "live_rate": live_rate,
+        "current_candle_index": len(candles) - 1
+    }
 
 @api_router.get("/indicators/{pair}")
 async def get_indicators(pair: str, timeframe: str = "1H"):
