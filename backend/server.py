@@ -573,6 +573,43 @@ async def get_live_rates():
     rates = await fetch_live_forex_rates()
     return {"rates": rates, "timestamp": datetime.now(timezone.utc).isoformat()}
 
+@api_router.get("/live-rate/{pair}")
+async def get_single_live_rate(pair: str):
+    """Get real-time rate for a single pair from Alpha Vantage"""
+    pair = pair.replace("-", "/")
+    if pair not in CURRENCY_PAIRS:
+        raise HTTPException(status_code=404, detail="Currency pair not found")
+    
+    # Parse the pair
+    from_curr, to_curr = pair.split("/")
+    
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            rate = await fetch_single_forex_rate(client, from_curr, to_curr)
+            if rate:
+                # Update cache
+                live_rates_cache[pair] = rate
+                return {
+                    "pair": pair,
+                    "rate": rate,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "source": "Alpha Vantage Real-Time"
+                }
+    except Exception as e:
+        logger.error(f"Error fetching single rate: {e}")
+    
+    # Fallback to cached rate
+    cached_rate = live_rates_cache.get(pair)
+    if cached_rate:
+        return {
+            "pair": pair,
+            "rate": cached_rate,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "source": "cached"
+        }
+    
+    raise HTTPException(status_code=500, detail="Could not fetch rate")
+
 @api_router.get("/candles/{pair}")
 async def get_candles(pair: str, timeframe: str = "1H", limit: int = 100):
     pair = pair.replace("-", "/")
