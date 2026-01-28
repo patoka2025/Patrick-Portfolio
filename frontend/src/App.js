@@ -142,6 +142,12 @@ const CandlestickChart = ({ data, bollingerData }) => {
       low: candle.low,
       close: candle.close,
       range: [candle.low, candle.high],
+      is_current: candle.is_current || index === data.length - 1,
+      bbUpper: bb.upper,
+      bbMiddle: bb.middle,
+      bbLower: bb.lower,
+    };
+  });
       bbUpper: bb.upper,
       bbMiddle: bb.middle,
       bbLower: bb.lower,
