@@ -645,9 +645,12 @@ async def create_signal(signal_data: SignalCreate):
     if pair not in CURRENCY_PAIRS:
         raise HTTPException(status_code=400, detail="Invalid currency pair")
     
-    # Get analysis for score
-    candles = generate_forex_data(pair, "1H", 100)
-    analysis = analyze_pair(pair, candles)
+    # Get live rate and analysis for score
+    rates = await fetch_live_forex_rates()
+    live_rate = rates.get(pair)
+    
+    candles = await generate_forex_data(pair, "1H", 100, live_rate)
+    analysis = await analyze_pair(pair, candles)
     
     signal = Signal(
         pair=pair,
