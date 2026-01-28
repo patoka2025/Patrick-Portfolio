@@ -35,9 +35,13 @@ CURRENCY_PAIRS = [
 ]
 
 # Cache for live forex rates
-live_rates_cache: Dict[str, dict] = {}
+live_rates_cache: Dict[str, float] = {}
 cache_timestamp: datetime = None
 CACHE_DURATION = timedelta(seconds=10)  # Refresh every 10 seconds
+
+# Cache for candle data - keeps historical candles fixed
+candle_cache: Dict[str, Dict[str, List[dict]]] = {}  # {pair: {timeframe: [candles]}}
+candle_cache_timestamps: Dict[str, Dict[str, datetime]] = {}  # Track when candles were generated
 
 # Twelve Data API Key
 TWELVE_DATA_API_KEY = os.environ.get('TWELVE_DATA_API_KEY', '')
