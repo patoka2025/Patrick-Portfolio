@@ -575,17 +575,14 @@ async def get_live_rates():
 
 @api_router.get("/live-rate/{pair}")
 async def get_single_live_rate(pair: str):
-    """Get real-time rate for a single pair from Alpha Vantage"""
+    """Get real-time rate for a single pair from Twelve Data"""
     pair = pair.replace("-", "/")
     if pair not in CURRENCY_PAIRS:
         raise HTTPException(status_code=404, detail="Currency pair not found")
     
-    # Parse the pair
-    from_curr, to_curr = pair.split("/")
-    
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            rate = await fetch_single_forex_rate(client, from_curr, to_curr)
+            rate = await fetch_single_forex_rate(client, pair)
             if rate:
                 # Update cache
                 live_rates_cache[pair] = rate
@@ -593,7 +590,7 @@ async def get_single_live_rate(pair: str):
                     "pair": pair,
                     "rate": rate,
                     "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "source": "Alpha Vantage Real-Time"
+                    "source": "Twelve Data Real-Time"
                 }
     except Exception as e:
         logger.error(f"Error fetching single rate: {e}")
