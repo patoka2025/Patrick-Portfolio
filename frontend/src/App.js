@@ -61,7 +61,7 @@ const TIMEFRAMES = [
   { label: "1D", value: "1D" },
 ];
 
-// Candlestick Chart Component using lightweight-charts
+// Candlestick Chart Component using lightweight-charts v4
 const CandlestickChart = ({ data, bollingerData }) => {
   const chartContainerRef = useRef(null);
   const chartRef = useRef(null);
@@ -102,9 +102,8 @@ const CandlestickChart = ({ data, bollingerData }) => {
 
     chartRef.current = chart;
 
-    // Add candlestick series
-    const candleSeries = chart.addSeries({
-      type: 'Candlestick',
+    // Add candlestick series using v4 API
+    const candleSeries = chart.addCandlestickSeries({
       upColor: "#22c55e",
       downColor: "#ef4444",
       borderDownColor: "#ef4444",
@@ -126,21 +125,18 @@ const CandlestickChart = ({ data, bollingerData }) => {
 
     // Add Bollinger Bands
     if (bollingerData && bollingerData.length > 0) {
-      const bbUpperSeries = chart.addSeries({
-        type: 'Line',
+      const bbUpperSeries = chart.addLineSeries({
         color: "#8b5cf6",
         lineWidth: 1,
       });
 
-      const bbMiddleSeries = chart.addSeries({
-        type: 'Line',
+      const bbMiddleSeries = chart.addLineSeries({
         color: "#a78bfa",
         lineWidth: 1,
         lineStyle: 2,
       });
 
-      const bbLowerSeries = chart.addSeries({
-        type: 'Line',
+      const bbLowerSeries = chart.addLineSeries({
         color: "#8b5cf6",
         lineWidth: 1,
       });
