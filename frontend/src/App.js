@@ -544,7 +544,11 @@ function App() {
             className="bg-gray-900 rounded-lg p-4 mb-4 border border-gray-800"
             data-testid="main-chart"
           >
-            <CandlestickChart data={candles} bollingerData={indicators?.bollinger} />
+            <CandlestickChart 
+              key={`${selectedPair}-${timeframe}`} 
+              data={candles} 
+              bollingerData={indicators?.bollinger} 
+            />
           </div>
 
           {/* Indicator Tabs */}
