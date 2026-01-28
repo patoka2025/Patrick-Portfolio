@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,10 +6,11 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from typing import List, Optional
 import uuid
-from datetime import datetime, timezone
-
+from datetime import datetime, timezone, timedelta
+import random
+import math
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -17,56 +18,587 @@ load_dotenv(ROOT_DIR / '.env')
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+db = client[os.environ.get('DB_NAME', 'patrickforexsignal')]
 
-# Create the main app without a prefix
-app = FastAPI()
+# Create the main app
+app = FastAPI(title="PatrickForexSignal API")
 
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+# Currency pairs
+CURRENCY_PAIRS = [
+    "EUR/USD", "GBP/USD", "USD/JPY", "USD/CHF", 
+    "AUD/USD", "USD/CAD", "NZD/USD", "EUR/GBP"
+]
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
+# Models
+class Signal(BaseModel):
+    model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    pair: str
+    signal_type: str  # BUY or SELL
+    entry_price: float
+    target_pips: Optional[float] = 50
+    stop_loss_pips: Optional[float] = 30
+    score: int = 0
+    status: str = "pending"  # pending, won, lost, closed
+    pips: Optional[float] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class SignalCreate(BaseModel):
+    pair: str
+    signal_type: str
+    entry_price: float
+    target_pips: Optional[float] = 50
+    stop_loss_pips: Optional[float] = 30
 
-# Add your routes to the router instead of directly to app
+class SignalUpdate(BaseModel):
+    status: Optional[str] = None
+    pips: Optional[float] = None
+
+class CandleData(BaseModel):
+    time: str
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int
+
+class IndicatorData(BaseModel):
+    rsi: List[dict]
+    macd: List[dict]
+    bollinger: List[dict]
+    stochastic: List[dict]
+
+class TechnicalAnalysis(BaseModel):
+    pair: str
+    current_price: float
+    rsi_value: float
+    rsi_signal: str
+    macd_value: float
+    macd_signal: str
+    trend: str
+    noise_level: float
+    suggested_action: str
+    score: int
+    bollinger_upper: float
+    bollinger_middle: float
+    bollinger_lower: float
+    bollinger_signal: str
+    stochastic_k: float
+    stochastic_d: float
+    stochastic_signal: str
+    score_breakdown: dict
+    validations: List[dict]
+
+# Helper functions for technical indicators
+def calculate_rsi(prices: List[float], period: int = 14) -> List[float]:
+    """Calculate RSI values"""
+    if len(prices) < period + 1:
+        return [50.0] * len(prices)
+    
+    rsi_values = [50.0] * period
+    gains = []
+    losses = []
+    
+    for i in range(1, len(prices)):
+        change = prices[i] - prices[i-1]
+        if change > 0:
+            gains.append(change)
+            losses.append(0)
+        else:
+            gains.append(0)
+            losses.append(abs(change))
+    
+    for i in range(period, len(prices)):
+        avg_gain = sum(gains[i-period:i]) / period
+        avg_loss = sum(losses[i-period:i]) / period
+        
+        if avg_loss == 0:
+            rsi = 100
+        else:
+            rs = avg_gain / avg_loss
+            rsi = 100 - (100 / (1 + rs))
+        rsi_values.append(rsi)
+    
+    return rsi_values
+
+def calculate_macd(prices: List[float], fast: int = 12, slow: int = 26, signal: int = 9) -> tuple:
+    """Calculate MACD values"""
+    def ema(data, period):
+        if len(data) < period:
+            return data
+        multiplier = 2 / (period + 1)
+        ema_values = [sum(data[:period]) / period]
+        for price in data[period:]:
+            ema_values.append((price - ema_values[-1]) * multiplier + ema_values[-1])
+        return [0] * (period - 1) + ema_values
+    
+    ema_fast = ema(prices, fast)
+    ema_slow = ema(prices, slow)
+    
+    macd_line = [f - s if f and s else 0 for f, s in zip(ema_fast, ema_slow)]
+    signal_line = ema(macd_line[slow-1:], signal)
+    signal_line = [0] * (slow - 1) + signal_line
+    
+    histogram = [m - s for m, s in zip(macd_line, signal_line)]
+    
+    return macd_line, signal_line, histogram
+
+def calculate_bollinger_bands(prices: List[float], period: int = 20, std_dev: float = 2.0) -> tuple:
+    """Calculate Bollinger Bands"""
+    if len(prices) < period:
+        mid = prices[-1] if prices else 1.0
+        return [mid] * len(prices), [mid + 0.01] * len(prices), [mid - 0.01] * len(prices)
+    
+    middle = []
+    upper = []
+    lower = []
+    
+    for i in range(len(prices)):
+        if i < period - 1:
+            middle.append(prices[i])
+            upper.append(prices[i] + 0.01)
+            lower.append(prices[i] - 0.01)
+        else:
+            window = prices[i-period+1:i+1]
+            sma = sum(window) / period
+            variance = sum((x - sma) ** 2 for x in window) / period
+            std = math.sqrt(variance)
+            middle.append(sma)
+            upper.append(sma + std_dev * std)
+            lower.append(sma - std_dev * std)
+    
+    return middle, upper, lower
+
+def calculate_stochastic(highs: List[float], lows: List[float], closes: List[float], k_period: int = 14, d_period: int = 3) -> tuple:
+    """Calculate Stochastic Oscillator"""
+    if len(closes) < k_period:
+        return [50.0] * len(closes), [50.0] * len(closes)
+    
+    k_values = [50.0] * (k_period - 1)
+    
+    for i in range(k_period - 1, len(closes)):
+        highest_high = max(highs[i-k_period+1:i+1])
+        lowest_low = min(lows[i-k_period+1:i+1])
+        
+        if highest_high - lowest_low == 0:
+            k_values.append(50.0)
+        else:
+            k = ((closes[i] - lowest_low) / (highest_high - lowest_low)) * 100
+            k_values.append(k)
+    
+    # Calculate %D (SMA of %K)
+    d_values = [50.0] * (k_period + d_period - 2)
+    for i in range(k_period + d_period - 2, len(k_values)):
+        d = sum(k_values[i-d_period+1:i+1]) / d_period
+        d_values.append(d)
+    
+    return k_values, d_values
+
+def generate_forex_data(pair: str, timeframe: str = "1H", num_candles: int = 100) -> List[dict]:
+    """Generate realistic forex candle data"""
+    base_prices = {
+        "EUR/USD": 1.0850, "GBP/USD": 1.2650, "USD/JPY": 149.50,
+        "USD/CHF": 0.8750, "AUD/USD": 0.6550, "USD/CAD": 1.3550,
+        "NZD/USD": 0.6050, "EUR/GBP": 0.8580
+    }
+    
+    volatility = {
+        "EUR/USD": 0.0008, "GBP/USD": 0.0012, "USD/JPY": 0.15,
+        "USD/CHF": 0.0008, "AUD/USD": 0.0010, "USD/CAD": 0.0009,
+        "NZD/USD": 0.0010, "EUR/GBP": 0.0007
+    }
+    
+    timeframe_minutes = {
+        "1M": 1, "5M": 5, "15M": 15, "1H": 60, "4H": 240, "1D": 1440
+    }
+    
+    base_price = base_prices.get(pair, 1.0)
+    vol = volatility.get(pair, 0.001)
+    minutes = timeframe_minutes.get(timeframe, 60)
+    
+    candles = []
+    current_price = base_price
+    current_time = datetime.now(timezone.utc) - timedelta(minutes=minutes * num_candles)
+    
+    # Add trend component
+    trend = random.choice([-1, 1]) * random.uniform(0.0001, 0.0003)
+    
+    for i in range(num_candles):
+        # Random walk with trend
+        change = random.gauss(trend, vol)
+        open_price = current_price
+        close_price = open_price + change
+        high_price = max(open_price, close_price) + random.uniform(0, vol)
+        low_price = min(open_price, close_price) - random.uniform(0, vol)
+        
+        candles.append({
+            "time": current_time.isoformat(),
+            "open": round(open_price, 5),
+            "high": round(high_price, 5),
+            "low": round(low_price, 5),
+            "close": round(close_price, 5),
+            "volume": random.randint(1000, 10000)
+        })
+        
+        current_price = close_price
+        current_time += timedelta(minutes=minutes)
+        
+        # Occasionally change trend
+        if random.random() < 0.05:
+            trend = random.choice([-1, 1]) * random.uniform(0.0001, 0.0003)
+    
+    return candles
+
+def analyze_pair(pair: str, candles: List[dict]) -> dict:
+    """Perform technical analysis on a currency pair"""
+    closes = [c["close"] for c in candles]
+    highs = [c["high"] for c in candles]
+    lows = [c["low"] for c in candles]
+    current_price = closes[-1]
+    
+    # Calculate indicators
+    rsi_values = calculate_rsi(closes)
+    rsi_value = rsi_values[-1]
+    
+    macd_line, signal_line, histogram = calculate_macd(closes)
+    macd_value = histogram[-1] if histogram else 0
+    
+    bb_middle, bb_upper, bb_lower = calculate_bollinger_bands(closes)
+    
+    stoch_k, stoch_d = calculate_stochastic(highs, lows, closes)
+    
+    # Determine signals
+    rsi_signal = "overbought" if rsi_value > 70 else "oversold" if rsi_value < 30 else "neutral"
+    macd_signal = "bullish" if macd_value > 0 else "bearish"
+    
+    # Bollinger Band signal
+    if current_price > bb_upper[-1]:
+        bb_signal = "overbought"
+    elif current_price < bb_lower[-1]:
+        bb_signal = "oversold"
+    else:
+        bb_signal = "neutral"
+    
+    # Stochastic signal
+    if stoch_k[-1] > 80:
+        stoch_signal = "overbought"
+    elif stoch_k[-1] < 20:
+        stoch_signal = "oversold"
+    else:
+        stoch_signal = "neutral"
+    
+    # Trend detection
+    sma_20 = sum(closes[-20:]) / 20 if len(closes) >= 20 else current_price
+    sma_50 = sum(closes[-50:]) / 50 if len(closes) >= 50 else current_price
+    
+    if current_price > sma_20 > sma_50:
+        trend = "uptrend"
+    elif current_price < sma_20 < sma_50:
+        trend = "downtrend"
+    else:
+        trend = "sideways"
+    
+    # Calculate noise level
+    if len(closes) >= 10:
+        recent_range = max(closes[-10:]) - min(closes[-10:])
+        avg_price = sum(closes[-10:]) / 10
+        noise_level = (recent_range / avg_price) * 100
+    else:
+        noise_level = 5.0
+    
+    # Score calculation
+    score_breakdown = {
+        "rsi": 0, "macd": 0, "trend": 0, "volume": 0, "noise": 0,
+        "bollinger": 0, "stochastic": 0
+    }
+    
+    # RSI score (0-20)
+    if 30 <= rsi_value <= 70:
+        score_breakdown["rsi"] = 15
+    elif rsi_value < 30 or rsi_value > 70:
+        score_breakdown["rsi"] = 10
+    
+    # MACD score (0-20)
+    if abs(macd_value) > 0.0001:
+        score_breakdown["macd"] = 20
+    else:
+        score_breakdown["macd"] = 10
+    
+    # Trend score (0-15)
+    if trend in ["uptrend", "downtrend"]:
+        score_breakdown["trend"] = 15
+    else:
+        score_breakdown["trend"] = 8
+    
+    # Volume score (0-15)
+    score_breakdown["volume"] = random.randint(10, 15)
+    
+    # Noise score (0-10)
+    if noise_level < 5:
+        score_breakdown["noise"] = 10
+    elif noise_level < 10:
+        score_breakdown["noise"] = 7
+    else:
+        score_breakdown["noise"] = 4
+    
+    # Bollinger score (0-10)
+    if bb_signal == "neutral":
+        score_breakdown["bollinger"] = 10
+    else:
+        score_breakdown["bollinger"] = 5
+    
+    # Stochastic score (0-10)
+    if stoch_signal == "neutral":
+        score_breakdown["stochastic"] = 10
+    else:
+        score_breakdown["stochastic"] = 5
+    
+    total_score = sum(score_breakdown.values())
+    
+    # Suggested action
+    buy_signals = 0
+    sell_signals = 0
+    
+    if rsi_value < 30:
+        buy_signals += 1
+    elif rsi_value > 70:
+        sell_signals += 1
+    
+    if macd_value > 0:
+        buy_signals += 1
+    else:
+        sell_signals += 1
+    
+    if trend == "uptrend":
+        buy_signals += 1
+    elif trend == "downtrend":
+        sell_signals += 1
+    
+    if bb_signal == "oversold":
+        buy_signals += 1
+    elif bb_signal == "overbought":
+        sell_signals += 1
+    
+    if stoch_signal == "oversold":
+        buy_signals += 1
+    elif stoch_signal == "overbought":
+        sell_signals += 1
+    
+    suggested_action = "BUY" if buy_signals > sell_signals else "SELL"
+    
+    # Validations
+    validations = []
+    
+    if rsi_signal == "neutral":
+        validations.append({"valid": True, "message": "RSI in neutral zone"})
+    elif rsi_signal == "oversold" and suggested_action == "BUY":
+        validations.append({"valid": True, "message": "RSI indicates oversold - good for buy"})
+    elif rsi_signal == "overbought" and suggested_action == "SELL":
+        validations.append({"valid": True, "message": "RSI indicates overbought - good for sell"})
+    else:
+        validations.append({"valid": False, "message": f"RSI indicates {rsi_signal} - risky for {suggested_action.lower()}"})
+    
+    if (macd_signal == "bullish" and suggested_action == "BUY") or (macd_signal == "bearish" and suggested_action == "SELL"):
+        validations.append({"valid": True, "message": f"MACD shows {macd_signal} momentum"})
+    else:
+        validations.append({"valid": False, "message": f"MACD shows {macd_signal} - conflicts with signal"})
+    
+    if noise_level < 8:
+        validations.append({"valid": True, "message": "Low noise - clean price action"})
+    else:
+        validations.append({"valid": False, "message": "High noise - choppy market"})
+    
+    if (trend == "uptrend" and suggested_action == "BUY") or (trend == "downtrend" and suggested_action == "SELL"):
+        validations.append({"valid": True, "message": f"Price in {trend} - aligned with {suggested_action.lower()}"})
+    else:
+        validations.append({"valid": False, "message": f"Price in {trend} - conflicts with signal"})
+    
+    # Bollinger validation
+    if bb_signal == "neutral":
+        validations.append({"valid": True, "message": "Price within Bollinger Bands - stable"})
+    elif (bb_signal == "oversold" and suggested_action == "BUY"):
+        validations.append({"valid": True, "message": "Price at lower Bollinger Band - potential reversal up"})
+    elif (bb_signal == "overbought" and suggested_action == "SELL"):
+        validations.append({"valid": True, "message": "Price at upper Bollinger Band - potential reversal down"})
+    else:
+        validations.append({"valid": False, "message": f"Bollinger shows {bb_signal} - conflicts with signal"})
+    
+    # Stochastic validation
+    if stoch_signal == "neutral":
+        validations.append({"valid": True, "message": "Stochastic in neutral zone"})
+    elif (stoch_signal == "oversold" and suggested_action == "BUY"):
+        validations.append({"valid": True, "message": "Stochastic oversold - good buy opportunity"})
+    elif (stoch_signal == "overbought" and suggested_action == "SELL"):
+        validations.append({"valid": True, "message": "Stochastic overbought - good sell opportunity"})
+    else:
+        validations.append({"valid": False, "message": f"Stochastic {stoch_signal} - conflicts with signal"})
+    
+    return {
+        "pair": pair,
+        "current_price": current_price,
+        "rsi_value": round(rsi_value, 2),
+        "rsi_signal": rsi_signal,
+        "macd_value": round(macd_value, 5),
+        "macd_signal": macd_signal,
+        "trend": trend,
+        "noise_level": round(noise_level, 1),
+        "suggested_action": suggested_action,
+        "score": total_score,
+        "bollinger_upper": round(bb_upper[-1], 5),
+        "bollinger_middle": round(bb_middle[-1], 5),
+        "bollinger_lower": round(bb_lower[-1], 5),
+        "bollinger_signal": bb_signal,
+        "stochastic_k": round(stoch_k[-1], 2),
+        "stochastic_d": round(stoch_d[-1], 2),
+        "stochastic_signal": stoch_signal,
+        "score_breakdown": score_breakdown,
+        "validations": validations
+    }
+
+# API Routes
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "PatrickForexSignal API", "version": "1.0.0"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+@api_router.get("/pairs")
+async def get_pairs():
+    return {"pairs": CURRENCY_PAIRS}
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
+@api_router.get("/candles/{pair}")
+async def get_candles(pair: str, timeframe: str = "1H", limit: int = 100):
+    pair = pair.replace("-", "/")
+    if pair not in CURRENCY_PAIRS:
+        raise HTTPException(status_code=404, detail="Currency pair not found")
     
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+    candles = generate_forex_data(pair, timeframe, limit)
+    return {"pair": pair, "timeframe": timeframe, "candles": candles}
 
-# Include the router in the main app
+@api_router.get("/indicators/{pair}")
+async def get_indicators(pair: str, timeframe: str = "1H"):
+    pair = pair.replace("-", "/")
+    if pair not in CURRENCY_PAIRS:
+        raise HTTPException(status_code=404, detail="Currency pair not found")
+    
+    candles = generate_forex_data(pair, timeframe, 100)
+    closes = [c["close"] for c in candles]
+    highs = [c["high"] for c in candles]
+    lows = [c["low"] for c in candles]
+    times = [c["time"] for c in candles]
+    
+    # Calculate all indicators
+    rsi_values = calculate_rsi(closes)
+    macd_line, signal_line, histogram = calculate_macd(closes)
+    bb_middle, bb_upper, bb_lower = calculate_bollinger_bands(closes)
+    stoch_k, stoch_d = calculate_stochastic(highs, lows, closes)
+    
+    return {
+        "pair": pair,
+        "rsi": [{"time": t, "value": round(v, 2)} for t, v in zip(times, rsi_values)],
+        "macd": [{"time": t, "macd": round(m, 5), "signal": round(s, 5), "histogram": round(h, 5)} 
+                 for t, m, s, h in zip(times, macd_line, signal_line, histogram)],
+        "bollinger": [{"time": t, "upper": round(u, 5), "middle": round(m, 5), "lower": round(l, 5)} 
+                      for t, u, m, l in zip(times, bb_upper, bb_middle, bb_lower)],
+        "stochastic": [{"time": t, "k": round(k, 2), "d": round(d, 2)} 
+                       for t, k, d in zip(times, stoch_k, stoch_d)]
+    }
+
+@api_router.get("/analysis/{pair}")
+async def get_analysis(pair: str, timeframe: str = "1H"):
+    pair = pair.replace("-", "/")
+    if pair not in CURRENCY_PAIRS:
+        raise HTTPException(status_code=404, detail="Currency pair not found")
+    
+    candles = generate_forex_data(pair, timeframe, 100)
+    analysis = analyze_pair(pair, candles)
+    return analysis
+
+# Signal CRUD operations
+@api_router.post("/signals", response_model=Signal)
+async def create_signal(signal_data: SignalCreate):
+    pair = signal_data.pair.replace("-", "/")
+    if pair not in CURRENCY_PAIRS:
+        raise HTTPException(status_code=400, detail="Invalid currency pair")
+    
+    # Get analysis for score
+    candles = generate_forex_data(pair, "1H", 100)
+    analysis = analyze_pair(pair, candles)
+    
+    signal = Signal(
+        pair=pair,
+        signal_type=signal_data.signal_type.upper(),
+        entry_price=signal_data.entry_price,
+        target_pips=signal_data.target_pips,
+        stop_loss_pips=signal_data.stop_loss_pips,
+        score=analysis["score"]
+    )
+    
+    doc = signal.model_dump()
+    doc['created_at'] = doc['created_at'].isoformat()
+    await db.signals.insert_one(doc)
+    
+    return signal
+
+@api_router.get("/signals", response_model=List[Signal])
+async def get_signals():
+    signals = await db.signals.find({}, {"_id": 0}).sort("created_at", -1).to_list(100)
+    
+    for signal in signals:
+        if isinstance(signal.get('created_at'), str):
+            signal['created_at'] = datetime.fromisoformat(signal['created_at'])
+    
+    return signals
+
+@api_router.patch("/signals/{signal_id}")
+async def update_signal(signal_id: str, update_data: SignalUpdate):
+    update_dict = {k: v for k, v in update_data.model_dump().items() if v is not None}
+    
+    if not update_dict:
+        raise HTTPException(status_code=400, detail="No update data provided")
+    
+    result = await db.signals.update_one(
+        {"id": signal_id},
+        {"$set": update_dict}
+    )
+    
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Signal not found")
+    
+    return {"message": "Signal updated successfully"}
+
+@api_router.delete("/signals/{signal_id}")
+async def delete_signal(signal_id: str):
+    result = await db.signals.delete_one({"id": signal_id})
+    
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Signal not found")
+    
+    return {"message": "Signal deleted successfully"}
+
+@api_router.get("/stats")
+async def get_stats():
+    signals = await db.signals.find({}, {"_id": 0}).to_list(1000)
+    
+    total_signals = len(signals)
+    won_signals = len([s for s in signals if s.get("status") == "won"])
+    lost_signals = len([s for s in signals if s.get("status") == "lost"])
+    pending_signals = len([s for s in signals if s.get("status") == "pending"])
+    
+    total_pips = sum(s.get("pips", 0) or 0 for s in signals if s.get("status") in ["won", "lost"])
+    win_rate = (won_signals / (won_signals + lost_signals) * 100) if (won_signals + lost_signals) > 0 else 100
+    
+    return {
+        "total_signals": total_signals,
+        "won_signals": won_signals,
+        "lost_signals": lost_signals,
+        "pending_signals": pending_signals,
+        "total_pips": round(total_pips, 1),
+        "win_rate": round(win_rate, 1)
+    }
+
+# Include the router
 app.include_router(api_router)
 
 app.add_middleware(
