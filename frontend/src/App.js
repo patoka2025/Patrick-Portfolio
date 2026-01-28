@@ -98,9 +98,6 @@ const CandlestickChart = ({ data, bollingerData }) => {
         timeVisible: true,
         secondsVisible: false,
       },
-      localization: {
-        locale: 'en-US',
-      },
     });
 
     chartRef.current = chart;
@@ -115,21 +112,27 @@ const CandlestickChart = ({ data, bollingerData }) => {
       wickUpColor: "#22c55e",
     });
 
-    // Format candle data - use business day format to avoid locale issues
-    const candleData = data.map((candle) => {
-      const date = new Date(candle.time);
-      return {
-        time: { 
-          year: date.getUTCFullYear(), 
-          month: date.getUTCMonth() + 1, 
-          day: date.getUTCDate() 
-        },
-        open: candle.open,
-        high: candle.high,
-        low: candle.low,
-        close: candle.close,
-      };
-    });
+    // Format candle data - ensure unique timestamps and sort ascending
+    const seenTimes = new Set();
+    const candleData = data
+      .map((candle, index) => {
+        // Use index to ensure unique timestamps
+        const baseTime = Math.floor(new Date(candle.time).getTime() / 1000);
+        let time = baseTime;
+        // Ensure unique time by adding index offset if needed
+        while (seenTimes.has(time)) {
+          time += 1;
+        }
+        seenTimes.add(time);
+        return {
+          time,
+          open: candle.open,
+          high: candle.high,
+          low: candle.low,
+          close: candle.close,
+        };
+      })
+      .sort((a, b) => a.time - b.time);
 
     candleSeries.setData(candleData);
 
