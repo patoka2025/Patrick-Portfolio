@@ -61,103 +61,142 @@ const TIMEFRAMES = [
   { label: "1D", value: "1D" },
 ];
 
-// Custom Candlestick Chart Component
+// Candlestick Chart Component using lightweight-charts
 const CandlestickChart = ({ data, bollingerData }) => {
-  if (!data || data.length === 0) return null;
+  const chartContainerRef = useRef(null);
+  const chartRef = useRef(null);
+  const candleSeriesRef = useRef(null);
+  const bbUpperRef = useRef(null);
+  const bbMiddleRef = useRef(null);
+  const bbLowerRef = useRef(null);
 
-  const chartData = data.map((candle, index) => {
-    const bb = bollingerData?.[index] || {};
-    return {
-      time: new Date(candle.time).toLocaleTimeString([], {
-        month: "numeric",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
+  useEffect(() => {
+    if (!chartContainerRef.current || !data || data.length === 0) return;
+
+    // Create chart only once
+    if (!chartRef.current) {
+      chartRef.current = createChart(chartContainerRef.current, {
+        layout: {
+          background: { type: ColorType.Solid, color: "#111827" },
+          textColor: "#9ca3af",
+        },
+        grid: {
+          vertLines: { color: "#1f2937" },
+          horzLines: { color: "#1f2937" },
+        },
+        width: chartContainerRef.current.clientWidth,
+        height: 350,
+        crosshair: {
+          mode: 1,
+        },
+        rightPriceScale: {
+          borderColor: "#374151",
+        },
+        timeScale: {
+          borderColor: "#374151",
+          timeVisible: true,
+          secondsVisible: false,
+        },
+      });
+
+      // Add candlestick series
+      candleSeriesRef.current = chartRef.current.addCandlestickSeries({
+        upColor: "#22c55e",
+        downColor: "#ef4444",
+        borderDownColor: "#ef4444",
+        borderUpColor: "#22c55e",
+        wickDownColor: "#ef4444",
+        wickUpColor: "#22c55e",
+      });
+
+      // Add Bollinger Bands lines
+      bbUpperRef.current = chartRef.current.addLineSeries({
+        color: "#8b5cf6",
+        lineWidth: 1,
+        lineStyle: 0,
+      });
+
+      bbMiddleRef.current = chartRef.current.addLineSeries({
+        color: "#a78bfa",
+        lineWidth: 1,
+        lineStyle: 2, // Dashed
+      });
+
+      bbLowerRef.current = chartRef.current.addLineSeries({
+        color: "#8b5cf6",
+        lineWidth: 1,
+        lineStyle: 0,
+      });
+    }
+
+    // Format candle data
+    const candleData = data.map((candle) => ({
+      time: Math.floor(new Date(candle.time).getTime() / 1000),
       open: candle.open,
       high: candle.high,
       low: candle.low,
       close: candle.close,
-      color: candle.close >= candle.open ? "#22c55e" : "#ef4444",
-      bbUpper: bb.upper,
-      bbMiddle: bb.middle,
-      bbLower: bb.lower,
+    }));
+
+    // Update candle data
+    candleSeriesRef.current.setData(candleData);
+
+    // Update Bollinger Bands data
+    if (bollingerData && bollingerData.length > 0) {
+      const bbUpperData = bollingerData.map((bb, i) => ({
+        time: candleData[i]?.time,
+        value: bb.upper,
+      })).filter(d => d.time);
+
+      const bbMiddleData = bollingerData.map((bb, i) => ({
+        time: candleData[i]?.time,
+        value: bb.middle,
+      })).filter(d => d.time);
+
+      const bbLowerData = bollingerData.map((bb, i) => ({
+        time: candleData[i]?.time,
+        value: bb.lower,
+      })).filter(d => d.time);
+
+      bbUpperRef.current.setData(bbUpperData);
+      bbMiddleRef.current.setData(bbMiddleData);
+      bbLowerRef.current.setData(bbLowerData);
+    }
+
+    // Fit content
+    chartRef.current.timeScale().fitContent();
+
+    // Handle resize
+    const handleResize = () => {
+      if (chartContainerRef.current && chartRef.current) {
+        chartRef.current.applyOptions({
+          width: chartContainerRef.current.clientWidth,
+        });
+      }
     };
-  });
 
-  const minPrice = Math.min(...data.map((d) => d.low)) * 0.9995;
-  const maxPrice = Math.max(...data.map((d) => d.high)) * 1.0005;
+    window.addEventListener("resize", handleResize);
 
-  return (
-    <ResponsiveContainer width="100%" height={350}>
-      <ComposedChart data={chartData} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-        <XAxis
-          dataKey="time"
-          tick={{ fill: "#9ca3af", fontSize: 10 }}
-          tickLine={{ stroke: "#374151" }}
-          interval={Math.floor(chartData.length / 8)}
-        />
-        <YAxis
-          domain={[minPrice, maxPrice]}
-          tick={{ fill: "#9ca3af", fontSize: 10 }}
-          tickLine={{ stroke: "#374151" }}
-          tickFormatter={(v) => v.toFixed(4)}
-          orientation="right"
-        />
-        <Tooltip
-          contentStyle={{
-            backgroundColor: "#1f2937",
-            border: "1px solid #374151",
-            borderRadius: "8px",
-          }}
-          labelStyle={{ color: "#9ca3af" }}
-          formatter={(value, name) => [
-            typeof value === "number" ? value.toFixed(5) : value,
-            name,
-          ]}
-        />
-        {/* Bollinger Bands */}
-        <Area
-          type="monotone"
-          dataKey="bbUpper"
-          stroke="#8b5cf6"
-          strokeWidth={1}
-          fill="none"
-          dot={false}
-          name="BB Upper"
-        />
-        <Line
-          type="monotone"
-          dataKey="bbMiddle"
-          stroke="#a78bfa"
-          strokeWidth={1}
-          strokeDasharray="5 5"
-          dot={false}
-          name="BB Middle"
-        />
-        <Area
-          type="monotone"
-          dataKey="bbLower"
-          stroke="#8b5cf6"
-          strokeWidth={1}
-          fill="rgba(139, 92, 246, 0.1)"
-          dot={false}
-          name="BB Lower"
-        />
-        {/* Price line */}
-        <Line
-          type="monotone"
-          dataKey="close"
-          stroke="#3b82f6"
-          strokeWidth={2}
-          dot={false}
-          name="Close"
-        />
-        {/* Candlestick bars */}
-        <Bar dataKey="high" fill="transparent" />
-      </ComposedChart>
-    </ResponsiveContainer>
-  );
+    return () => {
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [data, bollingerData]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      if (chartRef.current) {
+        chartRef.current.remove();
+        chartRef.current = null;
+        candleSeriesRef.current = null;
+        bbUpperRef.current = null;
+        bbMiddleRef.current = null;
+        bbLowerRef.current = null;
+      }
+    };
+  }, []);
+
+  return <div ref={chartContainerRef} style={{ width: "100%", height: "350px" }} />;
 };
 
 // RSI Chart Component
