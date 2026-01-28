@@ -98,6 +98,9 @@ const CandlestickChart = ({ data, bollingerData }) => {
         timeVisible: true,
         secondsVisible: false,
       },
+      localization: {
+        locale: 'en-US',
+      },
     });
 
     chartRef.current = chart;
@@ -112,14 +115,21 @@ const CandlestickChart = ({ data, bollingerData }) => {
       wickUpColor: "#22c55e",
     });
 
-    // Format candle data
-    const candleData = data.map((candle) => ({
-      time: Math.floor(new Date(candle.time).getTime() / 1000),
-      open: candle.open,
-      high: candle.high,
-      low: candle.low,
-      close: candle.close,
-    }));
+    // Format candle data - use business day format to avoid locale issues
+    const candleData = data.map((candle) => {
+      const date = new Date(candle.time);
+      return {
+        time: { 
+          year: date.getUTCFullYear(), 
+          month: date.getUTCMonth() + 1, 
+          day: date.getUTCDate() 
+        },
+        open: candle.open,
+        high: candle.high,
+        low: candle.low,
+        close: candle.close,
+      };
+    });
 
     candleSeries.setData(candleData);
 
