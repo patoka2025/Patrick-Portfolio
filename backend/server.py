@@ -34,6 +34,94 @@ CURRENCY_PAIRS = [
     "AUD/USD", "USD/CAD", "NZD/USD", "EUR/GBP"
 ]
 
+# Cache for live forex rates
+live_rates_cache: Dict[str, dict] = {}
+cache_timestamp: datetime = None
+CACHE_DURATION = timedelta(seconds=30)  # Refresh every 30 seconds
+
+async def fetch_live_forex_rates() -> Dict[str, float]:
+    """Fetch live forex rates from free API"""
+    global live_rates_cache, cache_timestamp
+    
+    # Return cached data if still valid
+    if cache_timestamp and datetime.now(timezone.utc) - cache_timestamp < CACHE_DURATION:
+        return live_rates_cache
+    
+    rates = {}
+    
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            # Fetch EUR base rates
+            eur_response = await client.get("https://api.frankfurter.app/latest?from=EUR")
+            if eur_response.status_code == 200:
+                eur_data = eur_response.json()
+                eur_rates = eur_data.get("rates", {})
+                
+                # EUR/USD
+                if "USD" in eur_rates:
+                    rates["EUR/USD"] = eur_rates["USD"]
+                
+                # EUR/GBP
+                if "GBP" in eur_rates:
+                    rates["EUR/GBP"] = eur_rates["GBP"]
+            
+            # Fetch USD base rates for other pairs
+            usd_response = await client.get("https://api.frankfurter.app/latest?from=USD")
+            if usd_response.status_code == 200:
+                usd_data = usd_response.json()
+                usd_rates = usd_data.get("rates", {})
+                
+                # GBP/USD (inverse of USD/GBP)
+                if "GBP" in usd_rates:
+                    rates["GBP/USD"] = 1 / usd_rates["GBP"]
+                
+                # USD/JPY
+                if "JPY" in usd_rates:
+                    rates["USD/JPY"] = usd_rates["JPY"]
+                
+                # USD/CHF
+                if "CHF" in usd_rates:
+                    rates["USD/CHF"] = usd_rates["CHF"]
+                
+                # AUD/USD (inverse of USD/AUD)
+                if "AUD" in usd_rates:
+                    rates["AUD/USD"] = 1 / usd_rates["AUD"]
+                
+                # USD/CAD
+                if "CAD" in usd_rates:
+                    rates["USD/CAD"] = usd_rates["CAD"]
+                
+                # NZD/USD (inverse of USD/NZD)
+                if "NZD" in usd_rates:
+                    rates["NZD/USD"] = 1 / usd_rates["NZD"]
+        
+        if rates:
+            live_rates_cache = rates
+            cache_timestamp = datetime.now(timezone.utc)
+            logger.info(f"Updated live forex rates: {rates}")
+            
+    except Exception as e:
+        logger.error(f"Error fetching live forex rates: {e}")
+    
+    # Return cached rates or fallback defaults
+    if not live_rates_cache:
+        live_rates_cache = {
+            "EUR/USD": 1.0850, "GBP/USD": 1.2650, "USD/JPY": 149.50,
+            "USD/CHF": 0.8750, "AUD/USD": 0.6550, "USD/CAD": 1.3550,
+            "NZD/USD": 0.6050, "EUR/GBP": 0.8580
+        }
+    
+    return live_rates_cache
+
+def get_pair_volatility(pair: str) -> float:
+    """Get volatility factor for a currency pair"""
+    volatility = {
+        "EUR/USD": 0.0003, "GBP/USD": 0.0005, "USD/JPY": 0.08,
+        "USD/CHF": 0.0003, "AUD/USD": 0.0004, "USD/CAD": 0.0003,
+        "NZD/USD": 0.0004, "EUR/GBP": 0.0003
+    }
+    return volatility.get(pair, 0.0003)
+
 # Models
 class Signal(BaseModel):
     model_config = ConfigDict(extra="ignore")
