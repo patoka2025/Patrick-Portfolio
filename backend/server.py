@@ -31,7 +31,8 @@ api_router = APIRouter(prefix="/api")
 # Currency pairs
 CURRENCY_PAIRS = [
     "EUR/USD", "GBP/USD", "USD/JPY", "USD/CHF", 
-    "AUD/USD", "USD/CAD", "NZD/USD", "EUR/GBP"
+    "AUD/USD", "USD/CAD", "NZD/USD", "EUR/GBP",
+    "XAU/USD"
 ]
 
 # Cache for live forex rates
