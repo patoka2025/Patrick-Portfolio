@@ -43,14 +43,66 @@ CACHE_DURATION = timedelta(seconds=10)  # Refresh every 10 seconds
 candle_cache: Dict[str, Dict[str, List[dict]]] = {}  # {pair: {timeframe: [candles]}}
 candle_cache_timestamps: Dict[str, Dict[str, datetime]] = {}  # Track when candles were generated
 
-# Twelve Data API Key
+# API Keys
 TWELVE_DATA_API_KEY = os.environ.get('TWELVE_DATA_API_KEY', '')
+FINNHUB_API_KEY = os.environ.get('FINNHUB_API_KEY', '')
+
+async def fetch_from_twelve_data(client: httpx.AsyncClient) -> Dict[str, float]:
+    """Fetch rates from Twelve Data API"""
+    rates = {}
+    try:
+        pairs = ",".join(CURRENCY_PAIRS)
+        url = f"https://api.twelvedata.com/price?symbol={pairs}&apikey={TWELVE_DATA_API_KEY}"
+        response = await client.get(url)
+        if response.status_code == 200:
+            data = response.json()
+            # Check for error response
+            if "code" in data and data.get("code") == 429:
+                logger.warning("Twelve Data API limit reached")
+                return {}
+            # Handle batch response
+            for pair in CURRENCY_PAIRS:
+                if pair in data and "price" in data[pair]:
+                    rates[pair] = float(data[pair]["price"])
+    except Exception as e:
+        logger.error(f"Twelve Data error: {e}")
+    return rates
+
+async def fetch_from_finnhub(client: httpx.AsyncClient) -> Dict[str, float]:
+    """Fetch rates from Finnhub API (backup)"""
+    rates = {}
+    
+    # Finnhub forex symbol format: OANDA:EUR_USD
+    pair_mapping = {
+        "EUR/USD": "OANDA:EUR_USD",
+        "GBP/USD": "OANDA:GBP_USD",
+        "USD/JPY": "OANDA:USD_JPY",
+        "USD/CHF": "OANDA:USD_CHF",
+        "AUD/USD": "OANDA:AUD_USD",
+        "USD/CAD": "OANDA:USD_CAD",
+        "NZD/USD": "OANDA:NZD_USD",
+        "EUR/GBP": "OANDA:EUR_GBP",
+    }
+    
+    try:
+        for pair, finnhub_symbol in pair_mapping.items():
+            url = f"https://finnhub.io/api/v1/quote?symbol={finnhub_symbol}&token={FINNHUB_API_KEY}"
+            response = await client.get(url)
+            if response.status_code == 200:
+                data = response.json()
+                if "c" in data and data["c"] > 0:  # "c" is current price
+                    rates[pair] = float(data["c"])
+                    logger.info(f"Finnhub - {pair}: {rates[pair]}")
+            await asyncio.sleep(0.1)  # Small delay to avoid rate limiting
+    except Exception as e:
+        logger.error(f"Finnhub error: {e}")
+    
+    return rates
 
 async def fetch_single_forex_rate(client: httpx.AsyncClient, pair: str) -> float:
-    """Fetch a single forex rate from Twelve Data"""
+    """Fetch a single forex rate - tries Twelve Data first, then Finnhub"""
+    # Try Twelve Data first
     try:
-        # Twelve Data uses format like EUR/USD
-        symbol = pair.replace("/", "")  # EURUSD format for some endpoints
         url = f"https://api.twelvedata.com/price?symbol={pair}&apikey={TWELVE_DATA_API_KEY}"
         response = await client.get(url)
         if response.status_code == 200:
@@ -59,14 +111,27 @@ async def fetch_single_forex_rate(client: httpx.AsyncClient, pair: str) -> float
                 rate = float(data["price"])
                 logger.info(f"Twelve Data - {pair}: {rate}")
                 return rate
-            elif "code" in data:
-                logger.error(f"Twelve Data error for {pair}: {data.get('message', 'Unknown error')}")
     except Exception as e:
-        logger.error(f"Error fetching {pair}: {e}")
+        logger.error(f"Twelve Data single rate error: {e}")
+    
+    # Fallback to Finnhub
+    try:
+        finnhub_symbol = f"OANDA:{pair.replace('/', '_')}"
+        url = f"https://finnhub.io/api/v1/quote?symbol={finnhub_symbol}&token={FINNHUB_API_KEY}"
+        response = await client.get(url)
+        if response.status_code == 200:
+            data = response.json()
+            if "c" in data and data["c"] > 0:
+                rate = float(data["c"])
+                logger.info(f"Finnhub - {pair}: {rate}")
+                return rate
+    except Exception as e:
+        logger.error(f"Finnhub single rate error: {e}")
+    
     return None
 
 async def fetch_live_forex_rates() -> Dict[str, float]:
-    """Fetch live forex rates from Twelve Data API"""
+    """Fetch live forex rates - tries Twelve Data first, then Finnhub as backup"""
     global live_rates_cache, cache_timestamp
     
     # Return cached data if still valid
@@ -77,27 +142,22 @@ async def fetch_live_forex_rates() -> Dict[str, float]:
     
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            # Fetch all pairs in batch using Twelve Data batch endpoint
-            pairs = ",".join(CURRENCY_PAIRS)
-            url = f"https://api.twelvedata.com/price?symbol={pairs}&apikey={TWELVE_DATA_API_KEY}"
+            # Try Twelve Data first
+            rates = await fetch_from_twelve_data(client)
             
-            response = await client.get(url)
-            if response.status_code == 200:
-                data = response.json()
-                
-                # Handle batch response
+            # If Twelve Data failed or returned empty, try Finnhub
+            if not rates or len(rates) < len(CURRENCY_PAIRS):
+                logger.info("Falling back to Finnhub API...")
+                finnhub_rates = await fetch_from_finnhub(client)
+                # Merge Finnhub rates for any missing pairs
                 for pair in CURRENCY_PAIRS:
-                    if pair in data and "price" in data[pair]:
-                        rates[pair] = float(data[pair]["price"])
-                        logger.info(f"Twelve Data - {pair}: {rates[pair]}")
-                    elif isinstance(data, dict) and "price" in data:
-                        # Single pair response
-                        rates[CURRENCY_PAIRS[0]] = float(data["price"])
+                    if pair not in rates and pair in finnhub_rates:
+                        rates[pair] = finnhub_rates[pair]
         
         if rates:
             live_rates_cache = rates
             cache_timestamp = datetime.now(timezone.utc)
-            logger.info(f"Updated live forex rates from Twelve Data: {rates}")
+            logger.info(f"Updated live forex rates: {rates}")
             
     except Exception as e:
         logger.error(f"Error fetching live forex rates: {e}")
