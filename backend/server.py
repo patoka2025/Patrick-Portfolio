@@ -83,7 +83,6 @@ async def fetch_from_finnhub(client: httpx.AsyncClient) -> Dict[str, float]:
         "USD/CAD": "OANDA:USD_CAD",
         "NZD/USD": "OANDA:NZD_USD",
         "EUR/GBP": "OANDA:EUR_GBP",
-        "XAU/USD": "OANDA:XAU_USD",
     }
     
     try:
@@ -96,6 +95,18 @@ async def fetch_from_finnhub(client: httpx.AsyncClient) -> Dict[str, float]:
                     rates[pair] = float(data["c"])
                     logger.info(f"Finnhub - {pair}: {rates[pair]}")
             await asyncio.sleep(0.1)  # Small delay to avoid rate limiting
+        
+        # Fetch XAU/USD from gold-api.com (free)
+        try:
+            gold_response = await client.get("https://api.gold-api.com/price/XAU")
+            if gold_response.status_code == 200:
+                gold_data = gold_response.json()
+                if "price" in gold_data:
+                    rates["XAU/USD"] = float(gold_data["price"])
+                    logger.info(f"Gold API - XAU/USD: {rates['XAU/USD']}")
+        except Exception as e:
+            logger.error(f"Gold API error: {e}")
+            
     except Exception as e:
         logger.error(f"Finnhub error: {e}")
     
