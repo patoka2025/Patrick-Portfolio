@@ -169,7 +169,7 @@ async def fetch_live_forex_rates() -> Dict[str, float]:
         live_rates_cache = {
             "EUR/USD": 1.0850, "GBP/USD": 1.2650, "USD/JPY": 149.50,
             "USD/CHF": 0.8750, "AUD/USD": 0.6550, "USD/CAD": 1.3550,
-            "NZD/USD": 0.6050, "EUR/GBP": 0.8580
+            "NZD/USD": 0.6050, "EUR/GBP": 0.8580, "XAU/USD": 2650.00
         }
     
     return live_rates_cache
