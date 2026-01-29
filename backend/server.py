@@ -113,7 +113,22 @@ async def fetch_from_finnhub(client: httpx.AsyncClient) -> Dict[str, float]:
     return rates
 
 async def fetch_single_forex_rate(client: httpx.AsyncClient, pair: str) -> float:
-    """Fetch a single forex rate - tries Twelve Data first, then Finnhub"""
+    """Fetch a single forex rate - tries Twelve Data first, then Finnhub, then specialized APIs"""
+    
+    # Special handling for XAU/USD (Gold)
+    if pair == "XAU/USD":
+        try:
+            gold_response = await client.get("https://api.gold-api.com/price/XAU")
+            if gold_response.status_code == 200:
+                gold_data = gold_response.json()
+                if "price" in gold_data:
+                    rate = float(gold_data["price"])
+                    logger.info(f"Gold API - XAU/USD: {rate}")
+                    return rate
+        except Exception as e:
+            logger.error(f"Gold API error: {e}")
+        return None
+    
     # Try Twelve Data first
     try:
         url = f"https://api.twelvedata.com/price?symbol={pair}&apikey={TWELVE_DATA_API_KEY}"
