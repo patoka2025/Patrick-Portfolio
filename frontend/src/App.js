@@ -51,6 +51,7 @@ const CURRENCY_PAIRS = [
   "USD/CAD",
   "NZD/USD",
   "EUR/GBP",
+  "XAU/USD",
 ];
 
 const TIMEFRAMES = [
