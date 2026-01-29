@@ -70,45 +70,58 @@ async def fetch_from_twelve_data(client: httpx.AsyncClient) -> Dict[str, float]:
     return rates
 
 async def fetch_from_finnhub(client: httpx.AsyncClient) -> Dict[str, float]:
-    """Fetch rates from Finnhub API (backup)"""
+    """Fetch rates from multiple free APIs"""
     rates = {}
     
-    # Finnhub forex symbol format: OANDA:EUR_USD
-    pair_mapping = {
-        "EUR/USD": "OANDA:EUR_USD",
-        "GBP/USD": "OANDA:GBP_USD",
-        "USD/JPY": "OANDA:USD_JPY",
-        "USD/CHF": "OANDA:USD_CHF",
-        "AUD/USD": "OANDA:AUD_USD",
-        "USD/CAD": "OANDA:USD_CAD",
-        "NZD/USD": "OANDA:NZD_USD",
-        "EUR/GBP": "OANDA:EUR_GBP",
-    }
-    
+    # Try ExchangeRate-API (free, no key required)
     try:
-        for pair, finnhub_symbol in pair_mapping.items():
-            url = f"https://finnhub.io/api/v1/quote?symbol={finnhub_symbol}&token={FINNHUB_API_KEY}"
-            response = await client.get(url)
-            if response.status_code == 200:
-                data = response.json()
-                if "c" in data and data["c"] > 0:  # "c" is current price
-                    rates[pair] = float(data["c"])
-                    logger.info(f"Finnhub - {pair}: {rates[pair]}")
-            await asyncio.sleep(0.1)  # Small delay to avoid rate limiting
+        # Fetch USD base rates
+        usd_response = await client.get("https://open.er-api.com/v6/latest/USD")
+        if usd_response.status_code == 200:
+            usd_data = usd_response.json()
+            if usd_data.get("result") == "success":
+                usd_rates = usd_data.get("rates", {})
+                
+                # Calculate rates
+                if "EUR" in usd_rates:
+                    rates["EUR/USD"] = round(1 / usd_rates["EUR"], 5)
+                if "GBP" in usd_rates:
+                    rates["GBP/USD"] = round(1 / usd_rates["GBP"], 5)
+                if "JPY" in usd_rates:
+                    rates["USD/JPY"] = round(usd_rates["JPY"], 3)
+                if "CHF" in usd_rates:
+                    rates["USD/CHF"] = round(usd_rates["CHF"], 5)
+                if "AUD" in usd_rates:
+                    rates["AUD/USD"] = round(1 / usd_rates["AUD"], 5)
+                if "CAD" in usd_rates:
+                    rates["USD/CAD"] = round(usd_rates["CAD"], 5)
+                if "NZD" in usd_rates:
+                    rates["NZD/USD"] = round(1 / usd_rates["NZD"], 5)
+                
+                logger.info(f"ExchangeRate-API rates fetched: {len(rates)} pairs")
         
-        # Fetch XAU/USD from gold-api.com (free)
-        try:
-            gold_response = await client.get("https://api.gold-api.com/price/XAU")
-            if gold_response.status_code == 200:
-                gold_data = gold_response.json()
-                if "price" in gold_data:
-                    rates["XAU/USD"] = float(gold_data["price"])
-                    logger.info(f"Gold API - XAU/USD: {rates['XAU/USD']}")
-        except Exception as e:
-            logger.error(f"Gold API error: {e}")
-            
+        # Fetch EUR base for EUR/GBP
+        eur_response = await client.get("https://open.er-api.com/v6/latest/EUR")
+        if eur_response.status_code == 200:
+            eur_data = eur_response.json()
+            if eur_data.get("result") == "success":
+                eur_rates = eur_data.get("rates", {})
+                if "GBP" in eur_rates:
+                    rates["EUR/GBP"] = round(eur_rates["GBP"], 5)
+                    
     except Exception as e:
-        logger.error(f"Finnhub error: {e}")
+        logger.error(f"ExchangeRate-API error: {e}")
+    
+    # Fetch XAU/USD from gold-api.com (free)
+    try:
+        gold_response = await client.get("https://api.gold-api.com/price/XAU")
+        if gold_response.status_code == 200:
+            gold_data = gold_response.json()
+            if "price" in gold_data:
+                rates["XAU/USD"] = float(gold_data["price"])
+                logger.info(f"Gold API - XAU/USD: {rates['XAU/USD']}")
+    except Exception as e:
+        logger.error(f"Gold API error: {e}")
     
     return rates
 
