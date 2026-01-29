@@ -179,7 +179,7 @@ def get_pair_volatility(pair: str) -> float:
     volatility = {
         "EUR/USD": 0.0003, "GBP/USD": 0.0005, "USD/JPY": 0.08,
         "USD/CHF": 0.0003, "AUD/USD": 0.0004, "USD/CAD": 0.0003,
-        "NZD/USD": 0.0004, "EUR/GBP": 0.0003
+        "NZD/USD": 0.0004, "EUR/GBP": 0.0003, "XAU/USD": 1.5
     }
     return volatility.get(pair, 0.0003)
 
