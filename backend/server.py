@@ -83,6 +83,7 @@ async def fetch_from_finnhub(client: httpx.AsyncClient) -> Dict[str, float]:
         "USD/CAD": "OANDA:USD_CAD",
         "NZD/USD": "OANDA:NZD_USD",
         "EUR/GBP": "OANDA:EUR_GBP",
+        "XAU/USD": "OANDA:XAU_USD",
     }
     
     try:
