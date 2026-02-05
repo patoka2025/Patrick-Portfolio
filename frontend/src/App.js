@@ -481,11 +481,46 @@ function App() {
       const response = await axios.get(`${API}/signal-alerts`);
       if (response.data.alerts) {
         setSignalAlerts(response.data.alerts);
+        // Initialize prices from alerts
+        const prices = {};
+        response.data.alerts.forEach(alert => {
+          prices[alert.pair] = alert.price;
+        });
+        setAlertPrices(prev => ({ ...prev, ...prices }));
       }
     } catch (error) {
       console.error("Error fetching signal alerts:", error);
     }
   }, []);
+
+  // Fetch live prices for all alert pairs (fast updates)
+  const fetchAllLivePrices = useCallback(async () => {
+    try {
+      const response = await axios.get(`${API}/live-rates`);
+      if (response.data.rates) {
+        const newPrices = response.data.rates;
+        
+        // Calculate price changes (up/down)
+        setPriceChanges(prev => {
+          const changes = {};
+          Object.keys(newPrices).forEach(pair => {
+            const oldPrice = alertPrices[pair];
+            const newPrice = newPrices[pair];
+            if (oldPrice && newPrice) {
+              if (newPrice > oldPrice) changes[pair] = 'up';
+              else if (newPrice < oldPrice) changes[pair] = 'down';
+              else changes[pair] = prev[pair] || 'neutral';
+            }
+          });
+          return changes;
+        });
+        
+        setAlertPrices(newPrices);
+      }
+    } catch (error) {
+      console.error("Error fetching live prices:", error);
+    }
+  }, [alertPrices]);
 
   // Fetch full data (candles, indicators, etc.)
   const fetchData = useCallback(async () => {
