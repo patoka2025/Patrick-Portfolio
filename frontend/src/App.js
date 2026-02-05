@@ -73,9 +73,9 @@ const Candlestick = (props) => {
   const isUp = close >= open;
   const color = isUp ? "#22c55e" : "#ef4444";
   
-  // Make candles wider and more visible
-  const candleWidth = Math.max(width * 0.7, 8);
-  const wickWidth = is_current ? 3 : 2;
+  // Thinner candle body for traditional look
+  const candleWidth = Math.max(width * 0.5, 6);
+  const wickWidth = 2;
   
   // Calculate price range for scaling
   const priceRange = maxPrice - minPrice || 1;
@@ -90,47 +90,60 @@ const Candlestick = (props) => {
   const wickX = x + width / 2;
   
   // Calculate positions based on actual OHLC values
-  const wickTop = priceToY(high);
-  const wickBottom = priceToY(low);
-  const bodyTop = priceToY(Math.max(open, close));
-  const bodyBottom = priceToY(Math.min(open, close));
-  const bodyHeight = Math.max(bodyBottom - bodyTop, 3); // Minimum 3px height
+  const highY = priceToY(high);
+  const lowY = priceToY(low);
+  const openY = priceToY(open);
+  const closeY = priceToY(close);
+  
+  const bodyTop = Math.min(openY, closeY);
+  const bodyBottom = Math.max(openY, closeY);
+  const bodyHeight = Math.max(bodyBottom - bodyTop, 2);
   
   return (
     <g>
-      {/* Glow effect for current candle */}
-      {is_current && (
-        <rect
-          x={candleX - 3}
-          y={bodyTop - 3}
-          width={candleWidth + 6}
-          height={bodyHeight + 6}
-          fill="none"
-          stroke={color}
-          strokeWidth={2}
-          opacity={0.6}
-          rx={2}
-        />
-      )}
-      {/* Wick (high to low) */}
+      {/* Upper wick (from high to top of body) */}
       <line
         x1={wickX}
-        y1={wickTop}
+        y1={highY}
         x2={wickX}
-        y2={wickBottom}
+        y2={bodyTop}
         stroke={color}
         strokeWidth={wickWidth}
       />
-      {/* Body (open to close) */}
+      {/* Lower wick (from bottom of body to low) */}
+      <line
+        x1={wickX}
+        y1={bodyBottom}
+        x2={wickX}
+        y2={lowY}
+        stroke={color}
+        strokeWidth={wickWidth}
+      />
+      {/* Candle body */}
       <rect
         x={candleX}
         y={bodyTop}
         width={candleWidth}
         height={bodyHeight}
-        fill={color}
+        fill={isUp ? color : color}
         stroke={color}
         strokeWidth={1}
+        rx={1}
       />
+      {/* Glow effect for current candle */}
+      {is_current && (
+        <rect
+          x={candleX - 4}
+          y={bodyTop - 4}
+          width={candleWidth + 8}
+          height={bodyHeight + 8}
+          fill="none"
+          stroke={color}
+          strokeWidth={2}
+          opacity={0.5}
+          rx={3}
+        />
+      )}
     </g>
   );
 };
