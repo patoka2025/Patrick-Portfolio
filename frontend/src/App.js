@@ -622,6 +622,13 @@ function App() {
     return () => clearInterval(alertInterval);
   }, [fetchSignalAlerts]);
 
+  // Update live prices for alerts every 2 seconds
+  useEffect(() => {
+    fetchAllLivePrices();
+    const priceInterval = setInterval(fetchAllLivePrices, 2000);
+    return () => clearInterval(priceInterval);
+  }, [fetchAllLivePrices]);
+
   const createSignal = async () => {
     try {
       await axios.post(`${API}/signals`, {
