@@ -466,6 +466,8 @@ function App() {
   const [lastUpdate, setLastUpdate] = useState(null);
   const [signalAlerts, setSignalAlerts] = useState([]);
   const [showAlerts, setShowAlerts] = useState(true);
+  const [alertPrices, setAlertPrices] = useState({}); // Store live prices for each pair
+  const [priceChanges, setPriceChanges] = useState({}); // Track price direction changes
 
   // Signal form state
   const [signalType, setSignalType] = useState("BUY");
