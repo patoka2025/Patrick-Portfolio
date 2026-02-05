@@ -172,7 +172,7 @@ const Candlestick = (props) => {
 };
 
 // Candlestick Chart Component using Recharts
-const CandlestickChart = ({ data, bollingerData }) => {
+const CandlestickChart = ({ data, bollingerData, selectedPair }) => {
   if (!data || data.length === 0) return null;
 
   // Use only the last 50 candles for better visibility
