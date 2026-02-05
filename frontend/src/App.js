@@ -250,7 +250,10 @@ const CandlestickChart = ({ data, bollingerData }) => {
         />
         
         {/* Candlesticks using Bar with custom shape */}
-        <Bar dataKey="range" shape={<Candlestick />} />
+        <Bar 
+          dataKey="range" 
+          shape={(props) => <Candlestick {...props} minPrice={minPrice} maxPrice={maxPrice} />} 
+        />
       </ComposedChart>
     </ResponsiveContainer>
   );
