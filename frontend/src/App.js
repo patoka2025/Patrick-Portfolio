@@ -130,19 +130,42 @@ const Candlestick = (props) => {
         strokeWidth={1}
         rx={1}
       />
-      {/* Glow effect for current candle */}
+      {/* Pulsing glow effect for current candle */}
       {is_current && (
-        <rect
-          x={candleX - 4}
-          y={bodyTop - 4}
-          width={candleWidth + 8}
-          height={bodyHeight + 8}
-          fill="none"
-          stroke={color}
-          strokeWidth={2}
-          opacity={0.5}
-          rx={3}
-        />
+        <>
+          <rect
+            x={candleX - 4}
+            y={bodyTop - 4}
+            width={candleWidth + 8}
+            height={bodyHeight + 8}
+            fill="none"
+            stroke={color}
+            strokeWidth={2}
+            opacity={0.7}
+            rx={3}
+          >
+            <animate
+              attributeName="opacity"
+              values="0.7;0.3;0.7"
+              dur="1.5s"
+              repeatCount="indefinite"
+            />
+          </rect>
+          {/* Live price indicator dot */}
+          <circle
+            cx={wickX}
+            cy={closeY}
+            r={4}
+            fill={color}
+          >
+            <animate
+              attributeName="r"
+              values="4;6;4"
+              dur="1s"
+              repeatCount="indefinite"
+            />
+          </circle>
+        </>
       )}
     </g>
   );
