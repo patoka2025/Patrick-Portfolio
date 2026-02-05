@@ -500,27 +500,26 @@ function App() {
       if (response.data.rates) {
         const newPrices = response.data.rates;
         
-        // Calculate price changes (up/down)
-        setPriceChanges(prev => {
+        setAlertPrices(prevPrices => {
+          // Calculate price changes (up/down)
           const changes = {};
           Object.keys(newPrices).forEach(pair => {
-            const oldPrice = alertPrices[pair];
+            const oldPrice = prevPrices[pair];
             const newPrice = newPrices[pair];
             if (oldPrice && newPrice) {
               if (newPrice > oldPrice) changes[pair] = 'up';
               else if (newPrice < oldPrice) changes[pair] = 'down';
-              else changes[pair] = prev[pair] || 'neutral';
+              else changes[pair] = 'neutral';
             }
           });
-          return changes;
+          setPriceChanges(changes);
+          return newPrices;
         });
-        
-        setAlertPrices(newPrices);
       }
     } catch (error) {
       console.error("Error fetching live prices:", error);
     }
-  }, [alertPrices]);
+  }, []);
 
   // Fetch full data (candles, indicators, etc.)
   const fetchData = useCallback(async () => {
