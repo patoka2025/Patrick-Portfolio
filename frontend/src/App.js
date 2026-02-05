@@ -1052,55 +1052,76 @@ function App() {
               </div>
             ) : (
               <div className="space-y-2 max-h-64 overflow-y-auto">
-                {signalAlerts.map((alert, index) => (
-                  <div
-                    key={`${alert.pair}-${index}`}
-                    className={`p-3 rounded-lg border cursor-pointer transition-all hover:scale-[1.02] ${
-                      alert.signal.includes("BUY")
-                        ? "bg-green-500/10 border-green-500/30 hover:border-green-500"
-                        : "bg-red-500/10 border-red-500/30 hover:border-red-500"
-                    }`}
-                    onClick={() => {
-                      setSelectedPair(alert.pair);
-                      setSignalType(alert.signal.includes("BUY") ? "BUY" : "SELL");
-                      setEntryPrice(alert.price.toString());
-                    }}
-                  >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="font-bold">{alert.pair}</span>
-                      <Badge
-                        className={`${
-                          alert.signal.includes("STRONG")
-                            ? alert.signal.includes("BUY")
-                              ? "bg-green-500 animate-pulse"
-                              : "bg-red-500 animate-pulse"
-                            : alert.signal.includes("BUY")
-                            ? "bg-green-600"
-                            : "bg-red-600"
-                        }`}
-                      >
-                        {alert.signal}
-                      </Badge>
-                    </div>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-gray-400">@ {alert.price}</span>
-                      <span className="text-gray-400">Strength: {alert.strength}%</span>
-                    </div>
-                    <div className="mt-2 text-xs text-gray-500">
-                      {alert.reasons.slice(0, 2).map((reason, i) => (
-                        <div key={i} className="flex items-center gap-1">
-                          <Check className="w-3 h-3 text-green-400" />
-                          {reason}
+                {signalAlerts.map((alert, index) => {
+                  const livePrice = alertPrices[alert.pair] || alert.price;
+                  const priceDirection = priceChanges[alert.pair];
+                  const decimals = alert.pair.includes("JPY") || alert.pair.includes("XAU") ? 2 : 5;
+                  
+                  return (
+                    <div
+                      key={`${alert.pair}-${index}`}
+                      className={`p-3 rounded-lg border cursor-pointer transition-all hover:scale-[1.02] ${
+                        alert.signal.includes("BUY")
+                          ? "bg-green-500/10 border-green-500/30 hover:border-green-500"
+                          : "bg-red-500/10 border-red-500/30 hover:border-red-500"
+                      }`}
+                      onClick={() => {
+                        setSelectedPair(alert.pair);
+                        setSignalType(alert.signal.includes("BUY") ? "BUY" : "SELL");
+                        setEntryPrice(livePrice.toFixed(decimals));
+                      }}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="font-bold">{alert.pair}</span>
+                        <Badge
+                          className={`${
+                            alert.signal.includes("STRONG")
+                              ? alert.signal.includes("BUY")
+                                ? "bg-green-500 animate-pulse"
+                                : "bg-red-500 animate-pulse"
+                              : alert.signal.includes("BUY")
+                              ? "bg-green-600"
+                              : "bg-red-600"
+                          }`}
+                        >
+                          {alert.signal}
+                        </Badge>
+                      </div>
+                      <div className="flex items-center justify-between text-sm">
+                        <div className="flex items-center gap-1">
+                          <span className={`font-mono font-bold transition-all duration-300 ${
+                            priceDirection === 'up' ? 'text-green-400' : 
+                            priceDirection === 'down' ? 'text-red-400' : 'text-white'
+                          }`}>
+                            {livePrice.toFixed(decimals)}
+                          </span>
+                          {priceDirection === 'up' && (
+                            <TrendingUp className="w-4 h-4 text-green-400 animate-bounce" />
+                          )}
+                          {priceDirection === 'down' && (
+                            <TrendingDown className="w-4 h-4 text-red-400 animate-bounce" />
+                          )}
+                          <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
                         </div>
-                      ))}
+                        <span className="text-gray-400">Strength: {alert.strength}%</span>
+                      </div>
+                      <div className="mt-2 text-xs text-gray-500">
+                        {alert.reasons.slice(0, 2).map((reason, i) => (
+                          <div key={i} className="flex items-center gap-1">
+                            <Check className="w-3 h-3 text-green-400" />
+                            {reason}
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
             
-            <div className="mt-3 pt-3 border-t border-gray-700 text-xs text-gray-500 text-center">
-              Auto-scanning every 15 seconds
+            <div className="mt-3 pt-3 border-t border-gray-700 text-xs text-gray-500 text-center flex items-center justify-center gap-2">
+              <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
+              Live prices updating every 2s
             </div>
           </div>
 
