@@ -464,12 +464,26 @@ function App() {
   const [activeIndicator, setActiveIndicator] = useState("rsi");
   const [liveRate, setLiveRate] = useState(null);
   const [lastUpdate, setLastUpdate] = useState(null);
+  const [signalAlerts, setSignalAlerts] = useState([]);
+  const [showAlerts, setShowAlerts] = useState(true);
 
   // Signal form state
   const [signalType, setSignalType] = useState("BUY");
   const [entryPrice, setEntryPrice] = useState("");
   const [targetPips, setTargetPips] = useState("50");
   const [stopLossPips, setStopLossPips] = useState("30");
+
+  // Fetch signal alerts from all pairs
+  const fetchSignalAlerts = useCallback(async () => {
+    try {
+      const response = await axios.get(`${API}/signal-alerts`);
+      if (response.data.alerts) {
+        setSignalAlerts(response.data.alerts);
+      }
+    } catch (error) {
+      console.error("Error fetching signal alerts:", error);
+    }
+  }, []);
 
   // Fetch full data (candles, indicators, etc.)
   const fetchData = useCallback(async () => {
