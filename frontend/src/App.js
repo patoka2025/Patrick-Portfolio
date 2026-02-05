@@ -65,40 +65,50 @@ const TIMEFRAMES = [
 
 // Custom Candlestick Shape for Recharts
 const Candlestick = (props) => {
-  const { x, y, width, height, payload } = props;
+  const { x, y, width, height, payload, minPrice, maxPrice } = props;
   const { open, close, high, low, is_current } = payload;
+  
+  if (!open || !close || !high || !low) return null;
   
   const isUp = close >= open;
   const color = isUp ? "#22c55e" : "#ef4444";
   
-  // Calculate positions
-  const candleWidth = Math.max(width * 0.8, 4);
-  const wickWidth = is_current ? 2 : 1;
+  // Make candles wider and more visible
+  const candleWidth = Math.max(width * 0.7, 8);
+  const wickWidth = is_current ? 3 : 2;
   
-  const yScale = height / (high - low || 1);
+  // Calculate price range for scaling
+  const priceRange = maxPrice - minPrice || 1;
+  const chartHeight = height;
+  
+  // Convert price to Y coordinate
+  const priceToY = (price) => {
+    return y + ((maxPrice - price) / priceRange) * chartHeight;
+  };
+  
   const candleX = x + (width - candleWidth) / 2;
   const wickX = x + width / 2;
   
-  const bodyTop = y + (high - Math.max(open, close)) * yScale;
-  const bodyBottom = y + (high - Math.min(open, close)) * yScale;
-  const bodyHeight = Math.max(bodyBottom - bodyTop, 1);
-  
-  const wickTop = y;
-  const wickBottom = y + height;
+  // Calculate positions based on actual OHLC values
+  const wickTop = priceToY(high);
+  const wickBottom = priceToY(low);
+  const bodyTop = priceToY(Math.max(open, close));
+  const bodyBottom = priceToY(Math.min(open, close));
+  const bodyHeight = Math.max(bodyBottom - bodyTop, 3); // Minimum 3px height
   
   return (
     <g>
       {/* Glow effect for current candle */}
       {is_current && (
         <rect
-          x={candleX - 2}
-          y={bodyTop - 2}
-          width={candleWidth + 4}
-          height={bodyHeight + 4}
+          x={candleX - 3}
+          y={bodyTop - 3}
+          width={candleWidth + 6}
+          height={bodyHeight + 6}
           fill="none"
           stroke={color}
           strokeWidth={2}
-          opacity={0.5}
+          opacity={0.6}
           rx={2}
         />
       )}
@@ -118,6 +128,12 @@ const Candlestick = (props) => {
         width={candleWidth}
         height={bodyHeight}
         fill={color}
+        stroke={color}
+        strokeWidth={1}
+      />
+    </g>
+  );
+};
         stroke={color}
       />
     </g>
