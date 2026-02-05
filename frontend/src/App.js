@@ -258,6 +258,23 @@ const CandlestickChart = ({ data, bollingerData }) => {
           }}
         />
         
+        {/* Current price line */}
+        {chartData.length > 0 && (
+          <ReferenceLine 
+            y={chartData[chartData.length - 1].close} 
+            stroke="#f59e0b" 
+            strokeWidth={1}
+            strokeDasharray="5 5"
+            label={{
+              value: chartData[chartData.length - 1].close?.toFixed(selectedPair?.includes("JPY") || selectedPair?.includes("XAU") ? 2 : 5),
+              position: "right",
+              fill: "#f59e0b",
+              fontSize: 11,
+              fontWeight: "bold"
+            }}
+          />
+        )}
+        
         {/* Bollinger Bands */}
         <Line
           type="monotone"
