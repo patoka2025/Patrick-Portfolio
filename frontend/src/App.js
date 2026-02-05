@@ -987,7 +987,79 @@ function App() {
         </div>
 
         {/* Right Sidebar */}
-        <div className="w-96 p-4 border-l border-gray-800 space-y-4" data-testid="sidebar">
+        <div className="w-96 p-4 border-l border-gray-800 space-y-4 overflow-y-auto max-h-screen" data-testid="sidebar">
+          {/* Signal Alerts Panel */}
+          <div className="bg-gradient-to-r from-gray-900 to-gray-800 rounded-lg p-4 border border-gray-700" data-testid="signal-alerts-panel">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-lg font-semibold flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-yellow-500" />
+                Signal Alerts
+              </h3>
+              <Badge className="bg-blue-500 text-white">
+                {signalAlerts.length} Active
+              </Badge>
+            </div>
+            
+            {signalAlerts.length === 0 ? (
+              <div className="text-center py-4 text-gray-500">
+                <Activity className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                <p className="text-sm">Scanning markets...</p>
+                <p className="text-xs">No strong signals detected</p>
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {signalAlerts.map((alert, index) => (
+                  <div
+                    key={`${alert.pair}-${index}`}
+                    className={`p-3 rounded-lg border cursor-pointer transition-all hover:scale-[1.02] ${
+                      alert.signal.includes("BUY")
+                        ? "bg-green-500/10 border-green-500/30 hover:border-green-500"
+                        : "bg-red-500/10 border-red-500/30 hover:border-red-500"
+                    }`}
+                    onClick={() => {
+                      setSelectedPair(alert.pair);
+                      setSignalType(alert.signal.includes("BUY") ? "BUY" : "SELL");
+                      setEntryPrice(alert.price.toString());
+                    }}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="font-bold">{alert.pair}</span>
+                      <Badge
+                        className={`${
+                          alert.signal.includes("STRONG")
+                            ? alert.signal.includes("BUY")
+                              ? "bg-green-500 animate-pulse"
+                              : "bg-red-500 animate-pulse"
+                            : alert.signal.includes("BUY")
+                            ? "bg-green-600"
+                            : "bg-red-600"
+                        }`}
+                      >
+                        {alert.signal}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-gray-400">@ {alert.price}</span>
+                      <span className="text-gray-400">Strength: {alert.strength}%</span>
+                    </div>
+                    <div className="mt-2 text-xs text-gray-500">
+                      {alert.reasons.slice(0, 2).map((reason, i) => (
+                        <div key={i} className="flex items-center gap-1">
+                          <Check className="w-3 h-3 text-green-400" />
+                          {reason}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            
+            <div className="mt-3 pt-3 border-t border-gray-700 text-xs text-gray-500 text-center">
+              Auto-scanning every 15 seconds
+            </div>
+          </div>
+
           {/* Create Signal Panel */}
           <div className="bg-gray-900 rounded-lg p-4 border border-gray-800" data-testid="create-signal-panel">
             <h3 className="text-lg font-semibold mb-4">Create Signal</h3>
