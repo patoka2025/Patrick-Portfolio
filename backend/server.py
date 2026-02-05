@@ -896,6 +896,149 @@ async def get_stats():
         "win_rate": round(win_rate, 1)
     }
 
+@api_router.get("/signal-alerts")
+async def get_signal_alerts():
+    """Scan all currency pairs and generate BUY/SELL signal alerts based on technical analysis"""
+    alerts = []
+    
+    # Get live rates for all pairs
+    rates = await fetch_live_forex_rates()
+    
+    for pair in CURRENCY_PAIRS:
+        try:
+            live_rate = rates.get(pair)
+            if not live_rate:
+                continue
+                
+            # Generate candle data for analysis
+            candles = await generate_forex_data(pair, "1H", 100, live_rate)
+            
+            # Perform analysis
+            closes = [c["close"] for c in candles]
+            highs = [c["high"] for c in candles]
+            lows = [c["low"] for c in candles]
+            
+            # Calculate indicators
+            rsi_values = calculate_rsi(closes)
+            rsi_value = rsi_values[-1]
+            
+            macd_line, signal_line, histogram = calculate_macd(closes)
+            macd_value = histogram[-1] if histogram else 0
+            
+            bb_middle, bb_upper, bb_lower = calculate_bollinger_bands(closes)
+            
+            stoch_k, stoch_d = calculate_stochastic(highs, lows, closes)
+            
+            # Determine signal strength and type
+            buy_signals = 0
+            sell_signals = 0
+            reasons = []
+            
+            # RSI Analysis
+            if rsi_value < 30:
+                buy_signals += 2
+                reasons.append(f"RSI oversold ({rsi_value:.1f})")
+            elif rsi_value < 40:
+                buy_signals += 1
+                reasons.append(f"RSI approaching oversold ({rsi_value:.1f})")
+            elif rsi_value > 70:
+                sell_signals += 2
+                reasons.append(f"RSI overbought ({rsi_value:.1f})")
+            elif rsi_value > 60:
+                sell_signals += 1
+                reasons.append(f"RSI approaching overbought ({rsi_value:.1f})")
+            
+            # MACD Analysis
+            if macd_value > 0 and len(histogram) > 1 and histogram[-2] < 0:
+                buy_signals += 2
+                reasons.append("MACD bullish crossover")
+            elif macd_value > 0:
+                buy_signals += 1
+                reasons.append("MACD bullish")
+            elif macd_value < 0 and len(histogram) > 1 and histogram[-2] > 0:
+                sell_signals += 2
+                reasons.append("MACD bearish crossover")
+            elif macd_value < 0:
+                sell_signals += 1
+                reasons.append("MACD bearish")
+            
+            # Bollinger Bands Analysis
+            if live_rate <= bb_lower[-1]:
+                buy_signals += 2
+                reasons.append("Price at lower Bollinger Band")
+            elif live_rate >= bb_upper[-1]:
+                sell_signals += 2
+                reasons.append("Price at upper Bollinger Band")
+            
+            # Stochastic Analysis
+            if stoch_k[-1] < 20 and stoch_d[-1] < 20:
+                buy_signals += 2
+                reasons.append(f"Stochastic oversold (K:{stoch_k[-1]:.1f})")
+            elif stoch_k[-1] < 30:
+                buy_signals += 1
+            elif stoch_k[-1] > 80 and stoch_d[-1] > 80:
+                sell_signals += 2
+                reasons.append(f"Stochastic overbought (K:{stoch_k[-1]:.1f})")
+            elif stoch_k[-1] > 70:
+                sell_signals += 1
+            
+            # Trend Analysis
+            sma_20 = sum(closes[-20:]) / 20 if len(closes) >= 20 else live_rate
+            sma_50 = sum(closes[-50:]) / 50 if len(closes) >= 50 else live_rate
+            
+            if live_rate > sma_20 > sma_50:
+                buy_signals += 1
+                reasons.append("Strong uptrend")
+            elif live_rate < sma_20 < sma_50:
+                sell_signals += 1
+                reasons.append("Strong downtrend")
+            
+            # Determine signal type and strength
+            signal_type = None
+            strength = 0
+            
+            if buy_signals >= 4 and buy_signals > sell_signals + 2:
+                signal_type = "STRONG BUY"
+                strength = min(buy_signals * 10, 100)
+            elif buy_signals >= 3 and buy_signals > sell_signals:
+                signal_type = "BUY"
+                strength = min(buy_signals * 10, 80)
+            elif sell_signals >= 4 and sell_signals > buy_signals + 2:
+                signal_type = "STRONG SELL"
+                strength = min(sell_signals * 10, 100)
+            elif sell_signals >= 3 and sell_signals > buy_signals:
+                signal_type = "SELL"
+                strength = min(sell_signals * 10, 80)
+            
+            # Only add alert if there's a clear signal
+            if signal_type:
+                decimals = 2 if "JPY" in pair or "XAU" in pair else 5
+                alerts.append({
+                    "pair": pair,
+                    "signal": signal_type,
+                    "strength": strength,
+                    "price": round(live_rate, decimals),
+                    "reasons": reasons[:3],  # Top 3 reasons
+                    "rsi": round(rsi_value, 1),
+                    "macd": "Bullish" if macd_value > 0 else "Bearish",
+                    "stochastic_k": round(stoch_k[-1], 1),
+                    "timestamp": datetime.now(timezone.utc).isoformat()
+                })
+                
+        except Exception as e:
+            logger.error(f"Error analyzing {pair}: {e}")
+            continue
+    
+    # Sort alerts by strength (strongest first)
+    alerts.sort(key=lambda x: x["strength"], reverse=True)
+    
+    return {
+        "alerts": alerts,
+        "scanned_pairs": len(CURRENCY_PAIRS),
+        "signals_found": len(alerts),
+        "timestamp": datetime.now(timezone.utc).isoformat()
+    }
+
 # Include the router
 app.include_router(api_router)
 
