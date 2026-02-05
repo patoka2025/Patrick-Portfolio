@@ -431,6 +431,7 @@ function App() {
   const [targetPips, setTargetPips] = useState("50");
   const [stopLossPips, setStopLossPips] = useState("30");
 
+  // Fetch full data (candles, indicators, etc.)
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
@@ -471,11 +472,57 @@ function App() {
     setLoading(false);
   }, [selectedPair, timeframe]);
 
+  // Fetch only live price (faster updates for current candle)
+  const fetchLivePrice = useCallback(async () => {
+    try {
+      const pairParam = selectedPair.replace("/", "-");
+      const response = await axios.get(`${API}/live-rate/${pairParam}`);
+      
+      if (response.data.rate) {
+        const newRate = response.data.rate;
+        setLiveRate(newRate);
+        setLastUpdate(new Date());
+        
+        // Update entry price
+        const decimals = selectedPair.includes("JPY") || selectedPair.includes("XAU") ? 2 : 5;
+        setEntryPrice(newRate.toFixed(decimals));
+        
+        // Update current candle with new live price
+        setCandles(prevCandles => {
+          if (!prevCandles || prevCandles.length === 0) return prevCandles;
+          
+          const updatedCandles = [...prevCandles];
+          const currentCandle = { ...updatedCandles[updatedCandles.length - 1] };
+          
+          // Update close price
+          currentCandle.close = newRate;
+          // Update high if new price is higher
+          currentCandle.high = Math.max(currentCandle.high, newRate);
+          // Update low if new price is lower
+          currentCandle.low = Math.min(currentCandle.low, newRate);
+          currentCandle.is_current = true;
+          
+          updatedCandles[updatedCandles.length - 1] = currentCandle;
+          return updatedCandles;
+        });
+      }
+    } catch (error) {
+      console.error("Error fetching live price:", error);
+    }
+  }, [selectedPair]);
+
+  // Full data refresh every 30 seconds
   useEffect(() => {
     fetchData();
-    const interval = setInterval(fetchData, 10000); // Update every 10 seconds for more live feel
+    const interval = setInterval(fetchData, 30000);
     return () => clearInterval(interval);
   }, [fetchData]);
+
+  // Live price update every 3 seconds (for active current candle)
+  useEffect(() => {
+    const liveInterval = setInterval(fetchLivePrice, 3000);
+    return () => clearInterval(liveInterval);
+  }, [fetchLivePrice]);
 
   const createSignal = async () => {
     try {
