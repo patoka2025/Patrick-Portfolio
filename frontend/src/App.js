@@ -134,18 +134,17 @@ const Candlestick = (props) => {
     </g>
   );
 };
-        stroke={color}
-      />
-    </g>
-  );
-};
 
 // Candlestick Chart Component using Recharts
 const CandlestickChart = ({ data, bollingerData }) => {
   if (!data || data.length === 0) return null;
 
-  const chartData = data.map((candle, index) => {
-    const bb = bollingerData?.[index] || {};
+  // Use only the last 50 candles for better visibility
+  const displayData = data.slice(-50);
+  const displayBollinger = bollingerData?.slice(-50);
+
+  const chartData = displayData.map((candle, index) => {
+    const bb = displayBollinger?.[index] || {};
     return {
       index,
       time: new Date(candle.time).toLocaleTimeString("en-US", {
@@ -159,15 +158,15 @@ const CandlestickChart = ({ data, bollingerData }) => {
       low: candle.low,
       close: candle.close,
       range: [candle.low, candle.high],
-      is_current: candle.is_current || index === data.length - 1,
+      is_current: candle.is_current || index === displayData.length - 1,
       bbUpper: bb.upper,
       bbMiddle: bb.middle,
       bbLower: bb.lower,
     };
   });
 
-  const minPrice = Math.min(...data.map((d) => d.low)) * 0.9998;
-  const maxPrice = Math.max(...data.map((d) => d.high)) * 1.0002;
+  const minPrice = Math.min(...displayData.map((d) => d.low)) * 0.9995;
+  const maxPrice = Math.max(...displayData.map((d) => d.high)) * 1.0005;
 
   return (
     <ResponsiveContainer width="100%" height={350}>
