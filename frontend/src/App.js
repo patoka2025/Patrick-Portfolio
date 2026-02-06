@@ -1061,12 +1061,23 @@ function App() {
                   const priceDirection = priceChanges[alert.pair];
                   const decimals = alert.pair.includes("JPY") || alert.pair.includes("XAU") ? 2 : 5;
                   const isHighConfidence = alert.confidence === "HIGH";
+                  const isGoodConfidence = alert.confidence === "GOOD";
+                  const isBuy = alert.signal.includes("BUY");
+                  const isStrong = alert.signal.includes("STRONG");
+                  
+                  // Confidence color mapping
+                  const confidenceColor = isHighConfidence 
+                    ? "from-yellow-500 to-orange-500" 
+                    : "from-blue-500 to-cyan-500";
+                  const confidenceBadgeClass = isHighConfidence 
+                    ? "bg-gradient-to-r from-yellow-500 to-orange-500 text-black" 
+                    : "bg-gradient-to-r from-blue-500 to-cyan-500 text-white";
                   
                   return (
                     <div
                       key={`${alert.pair}-${index}`}
-                      className={`p-3 rounded-lg border-2 cursor-pointer transition-all hover:scale-[1.02] ${
-                        alert.signal.includes("BUY")
+                      className={`p-3 rounded-lg border-2 cursor-pointer transition-all hover:scale-[1.02] relative overflow-hidden ${
+                        isBuy
                           ? isHighConfidence 
                             ? "bg-green-500/20 border-green-400 shadow-lg shadow-green-500/20"
                             : "bg-green-500/10 border-green-500/50"
@@ -1076,38 +1087,68 @@ function App() {
                       }`}
                       onClick={() => {
                         setSelectedPair(alert.pair);
-                        setSignalType(alert.signal.includes("BUY") ? "BUY" : "SELL");
+                        setSignalType(isBuy ? "BUY" : "SELL");
                         setEntryPrice(livePrice.toFixed(decimals));
                       }}
+                      data-testid={`signal-alert-${alert.pair.replace('/', '-')}`}
                     >
+                      {/* Confidence Glow Effect for HIGH */}
+                      {isHighConfidence && (
+                        <div className={`absolute inset-0 bg-gradient-to-r ${isBuy ? 'from-green-500/10' : 'from-red-500/10'} to-transparent pointer-events-none`} />
+                      )}
+                      
                       {/* Header */}
-                      <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center justify-between mb-2 relative z-10">
                         <div className="flex items-center gap-2">
                           <span className="font-bold text-lg">{alert.pair}</span>
-                          {isHighConfidence && (
-                            <Badge className="bg-yellow-500 text-black text-[10px] px-1">
-                              ⭐ HIGH
-                            </Badge>
-                          )}
+                          <Badge 
+                            className={`text-[10px] px-2 py-0.5 font-semibold ${confidenceBadgeClass} ${isHighConfidence ? 'animate-pulse' : ''}`}
+                            data-testid={`confidence-badge-${alert.pair.replace('/', '-')}`}
+                          >
+                            {isHighConfidence ? '⭐ HIGH' : '✓ GOOD'}
+                          </Badge>
                         </div>
                         <Badge
-                          className={`text-sm px-3 py-1 ${
-                            alert.signal.includes("STRONG")
-                              ? alert.signal.includes("BUY")
-                                ? "bg-green-500 animate-pulse"
-                                : "bg-red-500 animate-pulse"
-                              : alert.signal.includes("BUY")
+                          className={`text-sm px-3 py-1 font-bold ${
+                            isStrong
+                              ? isBuy
+                                ? "bg-green-500 animate-pulse shadow-lg shadow-green-500/50"
+                                : "bg-red-500 animate-pulse shadow-lg shadow-red-500/50"
+                              : isBuy
                               ? "bg-green-600"
                               : "bg-red-600"
                           }`}
+                          data-testid={`signal-type-${alert.pair.replace('/', '-')}`}
                         >
                           {alert.signal}
                         </Badge>
                       </div>
                       
-                      {/* Price and Strength */}
-                      <div className="flex items-center justify-between mb-2">
+                      {/* Confidence Progress Bar */}
+                      <div className="mb-3 relative z-10" data-testid={`confidence-bar-${alert.pair.replace('/', '-')}`}>
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-[10px] text-gray-400 uppercase tracking-wider">Confidence Score</span>
+                          <span className={`text-sm font-bold ${isHighConfidence ? 'text-yellow-400' : 'text-blue-400'}`}>
+                            {alert.strength}%
+                          </span>
+                        </div>
+                        <div className="h-2 bg-gray-700 rounded-full overflow-hidden">
+                          <div 
+                            className={`h-full rounded-full bg-gradient-to-r ${confidenceColor} transition-all duration-500`}
+                            style={{ width: `${alert.strength}%` }}
+                          />
+                        </div>
+                        <div className="flex justify-between text-[8px] text-gray-500 mt-0.5">
+                          <span>65%</span>
+                          <span>75%</span>
+                          <span>100%</span>
+                        </div>
+                      </div>
+                      
+                      {/* Price Display */}
+                      <div className="flex items-center justify-between mb-2 relative z-10">
                         <div className="flex items-center gap-2">
+                          <span className="text-[10px] text-gray-400 uppercase">Live Price</span>
                           <span className={`font-mono text-xl font-bold transition-all duration-300 ${
                             priceDirection === 'up' ? 'text-green-400' : 
                             priceDirection === 'down' ? 'text-red-400' : 'text-white'
@@ -1115,33 +1156,43 @@ function App() {
                             {livePrice.toFixed(decimals)}
                           </span>
                           {priceDirection === 'up' && (
-                            <TrendingUp className="w-5 h-5 text-green-400 animate-bounce" />
+                            <TrendingUp className="w-4 h-4 text-green-400 animate-bounce" />
                           )}
                           {priceDirection === 'down' && (
-                            <TrendingDown className="w-5 h-5 text-red-400 animate-bounce" />
+                            <TrendingDown className="w-4 h-4 text-red-400 animate-bounce" />
                           )}
                           <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
                         </div>
-                        <div className="text-right">
-                          <div className="text-2xl font-bold text-yellow-400">{alert.strength}%</div>
-                          <div className="text-[10px] text-gray-400">CONFIDENCE</div>
-                        </div>
                       </div>
                       
-                      {/* Reasons */}
-                      <div className="mt-2 space-y-1 text-xs border-t border-gray-700 pt-2">
+                      {/* Reasons Section */}
+                      <div className="mt-2 space-y-1.5 border-t border-gray-700/50 pt-2 relative z-10" data-testid={`signal-reasons-${alert.pair.replace('/', '-')}`}>
+                        <div className="text-[10px] text-gray-400 uppercase tracking-wider mb-1">Why This Signal?</div>
                         {alert.reasons.map((reason, i) => (
-                          <div key={i} className="text-gray-300">
-                            {reason}
+                          <div 
+                            key={i} 
+                            className="text-xs text-gray-300 flex items-start gap-1.5 bg-gray-800/30 px-2 py-1 rounded"
+                          >
+                            <span className="text-gray-500">•</span>
+                            <span>{reason}</span>
                           </div>
                         ))}
                       </div>
                       
-                      {/* Quick Stats */}
-                      <div className="flex gap-2 mt-2 text-[10px]">
-                        <span className="bg-gray-700 px-2 py-1 rounded">RSI: {alert.rsi}</span>
-                        <span className="bg-gray-700 px-2 py-1 rounded">Stoch: {alert.stochastic_k}</span>
-                        <span className="bg-gray-700 px-2 py-1 rounded">BB: {alert.bb_percent}%</span>
+                      {/* Technical Stats */}
+                      <div className="flex flex-wrap gap-1.5 mt-2 text-[10px] relative z-10">
+                        <span className={`px-2 py-1 rounded ${alert.rsi < 30 ? 'bg-green-700/50 text-green-300' : alert.rsi > 70 ? 'bg-red-700/50 text-red-300' : 'bg-gray-700'}`}>
+                          RSI: {alert.rsi}
+                        </span>
+                        <span className={`px-2 py-1 rounded ${alert.stochastic_k < 20 ? 'bg-green-700/50 text-green-300' : alert.stochastic_k > 80 ? 'bg-red-700/50 text-red-300' : 'bg-gray-700'}`}>
+                          Stoch: {alert.stochastic_k}
+                        </span>
+                        <span className={`px-2 py-1 rounded ${alert.bb_percent < 0 ? 'bg-green-700/50 text-green-300' : alert.bb_percent > 100 ? 'bg-red-700/50 text-red-300' : 'bg-gray-700'}`}>
+                          BB: {alert.bb_percent}%
+                        </span>
+                        <span className={`px-2 py-1 rounded ${alert.macd === 'Bullish' ? 'bg-green-700/50 text-green-300' : 'bg-red-700/50 text-red-300'}`}>
+                          MACD: {alert.macd}
+                        </span>
                       </div>
                     </div>
                   );
