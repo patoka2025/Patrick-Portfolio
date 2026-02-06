@@ -1257,6 +1257,18 @@ function App() {
                           MACD: {alert.macd}
                         </span>
                       </div>
+                      
+                      {/* Track Signal Button */}
+                      <Button
+                        className="w-full mt-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white text-xs py-1"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          trackSignal(alert);
+                        }}
+                        data-testid={`track-signal-${alert.pair.replace('/', '-')}`}
+                      >
+                        📊 Track This Signal
+                      </Button>
                     </div>
                   );
                 })}
