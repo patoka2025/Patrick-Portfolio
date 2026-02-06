@@ -1036,33 +1036,43 @@ function App() {
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-lg font-semibold flex items-center gap-2">
                 <AlertTriangle className="w-5 h-5 text-yellow-500" />
-                Signal Alerts
+                Precise Signals
               </h3>
-              <Badge className="bg-blue-500 text-white">
+              <Badge className={signalAlerts.length > 0 ? "bg-green-500 text-white animate-pulse" : "bg-gray-600 text-white"}>
                 {signalAlerts.length} Active
               </Badge>
             </div>
             
+            <div className="text-xs text-gray-400 mb-3 bg-gray-800/50 p-2 rounded">
+              ⚡ Only showing <span className="text-yellow-400 font-bold">65%+ confidence</span> signals
+            </div>
+            
             {signalAlerts.length === 0 ? (
-              <div className="text-center py-4 text-gray-500">
-                <Activity className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                <p className="text-sm">Scanning markets...</p>
-                <p className="text-xs">No strong signals detected</p>
+              <div className="text-center py-6 text-gray-500">
+                <Activity className="w-10 h-10 mx-auto mb-2 opacity-50" />
+                <p className="text-sm font-medium">No Precise Signals</p>
+                <p className="text-xs mt-1">Waiting for high-confidence opportunities...</p>
+                <p className="text-xs text-gray-600 mt-2">Scanning all 9 pairs every 15s</p>
               </div>
             ) : (
-              <div className="space-y-2 max-h-64 overflow-y-auto">
+              <div className="space-y-3 max-h-80 overflow-y-auto">
                 {signalAlerts.map((alert, index) => {
                   const livePrice = alertPrices[alert.pair] || alert.price;
                   const priceDirection = priceChanges[alert.pair];
                   const decimals = alert.pair.includes("JPY") || alert.pair.includes("XAU") ? 2 : 5;
+                  const isHighConfidence = alert.confidence === "HIGH";
                   
                   return (
                     <div
                       key={`${alert.pair}-${index}`}
-                      className={`p-3 rounded-lg border cursor-pointer transition-all hover:scale-[1.02] ${
+                      className={`p-3 rounded-lg border-2 cursor-pointer transition-all hover:scale-[1.02] ${
                         alert.signal.includes("BUY")
-                          ? "bg-green-500/10 border-green-500/30 hover:border-green-500"
-                          : "bg-red-500/10 border-red-500/30 hover:border-red-500"
+                          ? isHighConfidence 
+                            ? "bg-green-500/20 border-green-400 shadow-lg shadow-green-500/20"
+                            : "bg-green-500/10 border-green-500/50"
+                          : isHighConfidence
+                            ? "bg-red-500/20 border-red-400 shadow-lg shadow-red-500/20"
+                            : "bg-red-500/10 border-red-500/50"
                       }`}
                       onClick={() => {
                         setSelectedPair(alert.pair);
@@ -1070,10 +1080,18 @@ function App() {
                         setEntryPrice(livePrice.toFixed(decimals));
                       }}
                     >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold">{alert.pair}</span>
+                      {/* Header */}
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-lg">{alert.pair}</span>
+                          {isHighConfidence && (
+                            <Badge className="bg-yellow-500 text-black text-[10px] px-1">
+                              ⭐ HIGH
+                            </Badge>
+                          )}
+                        </div>
                         <Badge
-                          className={`${
+                          className={`text-sm px-3 py-1 ${
                             alert.signal.includes("STRONG")
                               ? alert.signal.includes("BUY")
                                 ? "bg-green-500 animate-pulse"
@@ -1086,31 +1104,44 @@ function App() {
                           {alert.signal}
                         </Badge>
                       </div>
-                      <div className="flex items-center justify-between text-sm">
-                        <div className="flex items-center gap-1">
-                          <span className={`font-mono font-bold transition-all duration-300 ${
+                      
+                      {/* Price and Strength */}
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center gap-2">
+                          <span className={`font-mono text-xl font-bold transition-all duration-300 ${
                             priceDirection === 'up' ? 'text-green-400' : 
                             priceDirection === 'down' ? 'text-red-400' : 'text-white'
                           }`}>
                             {livePrice.toFixed(decimals)}
                           </span>
                           {priceDirection === 'up' && (
-                            <TrendingUp className="w-4 h-4 text-green-400 animate-bounce" />
+                            <TrendingUp className="w-5 h-5 text-green-400 animate-bounce" />
                           )}
                           {priceDirection === 'down' && (
-                            <TrendingDown className="w-4 h-4 text-red-400 animate-bounce" />
+                            <TrendingDown className="w-5 h-5 text-red-400 animate-bounce" />
                           )}
                           <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
                         </div>
-                        <span className="text-gray-400">Strength: {alert.strength}%</span>
+                        <div className="text-right">
+                          <div className="text-2xl font-bold text-yellow-400">{alert.strength}%</div>
+                          <div className="text-[10px] text-gray-400">CONFIDENCE</div>
+                        </div>
                       </div>
-                      <div className="mt-2 text-xs text-gray-500">
-                        {alert.reasons.slice(0, 2).map((reason, i) => (
-                          <div key={i} className="flex items-center gap-1">
-                            <Check className="w-3 h-3 text-green-400" />
+                      
+                      {/* Reasons */}
+                      <div className="mt-2 space-y-1 text-xs border-t border-gray-700 pt-2">
+                        {alert.reasons.map((reason, i) => (
+                          <div key={i} className="text-gray-300">
                             {reason}
                           </div>
                         ))}
+                      </div>
+                      
+                      {/* Quick Stats */}
+                      <div className="flex gap-2 mt-2 text-[10px]">
+                        <span className="bg-gray-700 px-2 py-1 rounded">RSI: {alert.rsi}</span>
+                        <span className="bg-gray-700 px-2 py-1 rounded">Stoch: {alert.stochastic_k}</span>
+                        <span className="bg-gray-700 px-2 py-1 rounded">BB: {alert.bb_percent}%</span>
                       </div>
                     </div>
                   );
@@ -1120,7 +1151,7 @@ function App() {
             
             <div className="mt-3 pt-3 border-t border-gray-700 text-xs text-gray-500 text-center flex items-center justify-center gap-2">
               <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-              Live prices updating every 2s
+              Live prices • 65%+ confidence only
             </div>
           </div>
 
