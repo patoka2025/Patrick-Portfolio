@@ -1281,6 +1281,168 @@ function App() {
             </div>
           </div>
 
+          {/* Signal History Panel */}
+          <div className="bg-gradient-to-r from-gray-900 to-gray-800 rounded-lg p-4 border border-gray-700" data-testid="signal-history-panel">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-lg font-semibold flex items-center gap-2">
+                <BarChart3 className="w-5 h-5 text-purple-500" />
+                Signal History
+              </h3>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-xs"
+                onClick={() => setShowHistory(!showHistory)}
+                data-testid="toggle-history-btn"
+              >
+                {showHistory ? 'Hide' : 'Show'}
+              </Button>
+            </div>
+            
+            {/* Stats Summary */}
+            <div className="grid grid-cols-4 gap-2 mb-3">
+              <div className="bg-gray-800/50 rounded p-2 text-center">
+                <div className="text-xl font-bold text-blue-400">{historyStats.total_signals}</div>
+                <div className="text-[10px] text-gray-400">Total</div>
+              </div>
+              <div className="bg-gray-800/50 rounded p-2 text-center">
+                <div className="text-xl font-bold text-green-400">{historyStats.won}</div>
+                <div className="text-[10px] text-gray-400">Won</div>
+              </div>
+              <div className="bg-gray-800/50 rounded p-2 text-center">
+                <div className="text-xl font-bold text-red-400">{historyStats.lost}</div>
+                <div className="text-[10px] text-gray-400">Lost</div>
+              </div>
+              <div className="bg-gray-800/50 rounded p-2 text-center">
+                <div className="text-xl font-bold text-yellow-400">{historyStats.active}</div>
+                <div className="text-[10px] text-gray-400">Active</div>
+              </div>
+            </div>
+            
+            {/* Win Rate Display */}
+            <div className="bg-gray-800/30 rounded-lg p-3 mb-3">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-sm text-gray-400">Win Rate</span>
+                <span className={`text-2xl font-bold ${historyStats.win_rate >= 50 ? 'text-green-400' : 'text-red-400'}`}>
+                  {historyStats.win_rate}%
+                </span>
+              </div>
+              <div className="h-2 bg-gray-700 rounded-full overflow-hidden">
+                <div 
+                  className={`h-full rounded-full transition-all duration-500 ${historyStats.win_rate >= 50 ? 'bg-green-500' : 'bg-red-500'}`}
+                  style={{ width: `${historyStats.win_rate}%` }}
+                />
+              </div>
+              <div className="flex justify-between mt-2 text-xs">
+                <span className={`${historyStats.total_pips >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                  Total Pips: {historyStats.total_pips >= 0 ? '+' : ''}{historyStats.total_pips}
+                </span>
+                <span className="text-gray-400">
+                  {historyStats.won + historyStats.lost} Closed
+                </span>
+              </div>
+            </div>
+            
+            {showHistory && (
+              <>
+                {/* Filter Buttons */}
+                <div className="flex gap-1 mb-3 flex-wrap">
+                  {['ALL', 'ACTIVE', 'WON', 'LOST', 'EXPIRED'].map(filter => (
+                    <Button
+                      key={filter}
+                      size="sm"
+                      className={`text-[10px] px-2 py-1 ${
+                        historyFilter === filter 
+                          ? filter === 'WON' ? 'bg-green-600' : filter === 'LOST' ? 'bg-red-600' : filter === 'ACTIVE' ? 'bg-yellow-600' : 'bg-purple-600'
+                          : 'bg-gray-700'
+                      }`}
+                      onClick={() => setHistoryFilter(filter)}
+                      data-testid={`filter-${filter.toLowerCase()}-btn`}
+                    >
+                      {filter}
+                    </Button>
+                  ))}
+                </div>
+                
+                {/* Signal History List */}
+                <div className="space-y-2 max-h-64 overflow-y-auto">
+                  {signalHistory.length === 0 ? (
+                    <div className="text-center py-4 text-gray-500">
+                      <p className="text-sm">No signals tracked yet</p>
+                      <p className="text-xs mt-1">Click "Track This Signal" on any alert</p>
+                    </div>
+                  ) : (
+                    signalHistory.map((sig, idx) => {
+                      const isBuy = sig.signal_type?.includes('BUY');
+                      const outcomeColor = sig.outcome === 'WON' ? 'border-green-500 bg-green-500/10' : 
+                                          sig.outcome === 'LOST' ? 'border-red-500 bg-red-500/10' : 
+                                          sig.outcome === 'ACTIVE' ? 'border-yellow-500 bg-yellow-500/10' : 
+                                          'border-gray-600 bg-gray-800/50';
+                      const outcomeIcon = sig.outcome === 'WON' ? <Check className="w-4 h-4 text-green-400" /> : 
+                                         sig.outcome === 'LOST' ? <X className="w-4 h-4 text-red-400" /> : 
+                                         sig.outcome === 'ACTIVE' ? <Activity className="w-4 h-4 text-yellow-400 animate-pulse" /> :
+                                         <Minus className="w-4 h-4 text-gray-400" />;
+                      
+                      return (
+                        <div 
+                          key={sig.id || idx} 
+                          className={`p-2 rounded border ${outcomeColor}`}
+                          data-testid={`history-item-${idx}`}
+                        >
+                          <div className="flex items-center justify-between mb-1">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-sm">{sig.pair}</span>
+                              <Badge className={`text-[10px] ${isBuy ? 'bg-green-600' : 'bg-red-600'}`}>
+                                {sig.signal_type}
+                              </Badge>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              {outcomeIcon}
+                              <span className={`text-xs font-semibold ${
+                                sig.outcome === 'WON' ? 'text-green-400' : 
+                                sig.outcome === 'LOST' ? 'text-red-400' : 
+                                sig.outcome === 'ACTIVE' ? 'text-yellow-400' : 'text-gray-400'
+                              }`}>
+                                {sig.outcome}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1 text-[10px] text-gray-400">
+                            <div>Entry: <span className="text-white">{sig.entry_price}</span></div>
+                            <div>Target: <span className="text-green-400">{sig.target_price}</span></div>
+                            <div>Stop: <span className="text-red-400">{sig.stop_loss_price}</span></div>
+                          </div>
+                          {sig.pips_result !== null && sig.pips_result !== undefined && (
+                            <div className="mt-1 text-xs">
+                              <span className={sig.pips_result >= 0 ? 'text-green-400' : 'text-red-400'}>
+                                {sig.pips_result >= 0 ? '+' : ''}{sig.pips_result} pips
+                              </span>
+                              <span className="text-gray-500 ml-2">
+                                @ {sig.exit_price}
+                              </span>
+                            </div>
+                          )}
+                          <div className="text-[9px] text-gray-500 mt-1">
+                            {new Date(sig.created_at).toLocaleString()}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+                
+                {/* Check Outcomes Button */}
+                <Button
+                  className="w-full mt-3 bg-gray-700 hover:bg-gray-600 text-xs"
+                  onClick={checkOutcomes}
+                  data-testid="check-outcomes-btn"
+                >
+                  🔄 Check Signal Outcomes
+                </Button>
+              </>
+            )}
+          </div>
+
           {/* Create Signal Panel */}
           <div className="bg-gray-900 rounded-lg p-4 border border-gray-800" data-testid="create-signal-panel">
             <h3 className="text-lg font-semibold mb-4">Create Signal</h3>
