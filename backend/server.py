@@ -1113,6 +1113,272 @@ async def get_signal_alerts():
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
 
+# ==================== SIGNAL HISTORY TRACKING ====================
+
+@api_router.post("/signal-history/track")
+async def track_signal(alert_data: dict):
+    """Save a signal alert to history for tracking"""
+    try:
+        pair = alert_data.get("pair")
+        signal_type = alert_data.get("signal")
+        entry_price = alert_data.get("price")
+        strength = alert_data.get("strength")
+        
+        # Calculate target and stop loss based on signal type and pair
+        is_buy = "BUY" in signal_type
+        pip_value = 0.01 if "JPY" in pair else 0.0001
+        if "XAU" in pair:
+            pip_value = 1.0  # Gold moves in dollars
+        
+        # Set target/stop based on confidence
+        target_pips = 50 if strength >= 75 else 30
+        stop_pips = 25 if strength >= 75 else 20
+        
+        if is_buy:
+            target_price = entry_price + (target_pips * pip_value)
+            stop_loss_price = entry_price - (stop_pips * pip_value)
+        else:
+            target_price = entry_price - (target_pips * pip_value)
+            stop_loss_price = entry_price + (stop_pips * pip_value)
+        
+        # Round appropriately
+        decimals = 2 if "JPY" in pair or "XAU" in pair else 5
+        
+        signal_doc = {
+            "id": str(uuid.uuid4()),
+            "pair": pair,
+            "signal_type": signal_type,
+            "entry_price": entry_price,
+            "strength": strength,
+            "confidence": alert_data.get("confidence", "GOOD"),
+            "reasons": alert_data.get("reasons", []),
+            "rsi": alert_data.get("rsi", 50),
+            "macd": alert_data.get("macd", "Neutral"),
+            "stochastic_k": alert_data.get("stochastic_k", 50),
+            "bb_percent": alert_data.get("bb_percent", 50),
+            "target_price": round(target_price, decimals),
+            "stop_loss_price": round(stop_loss_price, decimals),
+            "target_pips": target_pips,
+            "stop_pips": stop_pips,
+            "outcome": "ACTIVE",
+            "pips_result": None,
+            "exit_price": None,
+            "created_at": datetime.now(timezone.utc),
+            "closed_at": None
+        }
+        
+        await db.signal_history.insert_one(signal_doc)
+        
+        return {"success": True, "id": signal_doc["id"], "message": "Signal tracked"}
+    except Exception as e:
+        logger.error(f"Error tracking signal: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/signal-history")
+async def get_signal_history(limit: int = 50, outcome: Optional[str] = None):
+    """Get signal history with optional filtering"""
+    try:
+        query = {}
+        if outcome and outcome != "ALL":
+            query["outcome"] = outcome
+        
+        cursor = db.signal_history.find(query, {"_id": 0}).sort("created_at", -1).limit(limit)
+        signals = await cursor.to_list(length=limit)
+        
+        # Convert datetime objects to ISO strings
+        for sig in signals:
+            if isinstance(sig.get("created_at"), datetime):
+                sig["created_at"] = sig["created_at"].isoformat()
+            if isinstance(sig.get("closed_at"), datetime):
+                sig["closed_at"] = sig["closed_at"].isoformat()
+        
+        return {"signals": signals, "count": len(signals)}
+    except Exception as e:
+        logger.error(f"Error fetching signal history: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/signal-history/stats")
+async def get_signal_stats():
+    """Get signal tracking statistics"""
+    try:
+        # Get all signals
+        all_signals = await db.signal_history.find({}, {"_id": 0}).to_list(length=1000)
+        
+        total = len(all_signals)
+        won = len([s for s in all_signals if s.get("outcome") == "WON"])
+        lost = len([s for s in all_signals if s.get("outcome") == "LOST"])
+        active = len([s for s in all_signals if s.get("outcome") == "ACTIVE"])
+        expired = len([s for s in all_signals if s.get("outcome") == "EXPIRED"])
+        
+        # Calculate win rate
+        closed = won + lost
+        win_rate = round((won / closed * 100), 1) if closed > 0 else 0
+        
+        # Calculate total pips
+        total_pips = sum([s.get("pips_result", 0) or 0 for s in all_signals if s.get("outcome") in ["WON", "LOST"]])
+        
+        # Stats by confidence level
+        high_conf = [s for s in all_signals if s.get("confidence") == "HIGH"]
+        good_conf = [s for s in all_signals if s.get("confidence") == "GOOD"]
+        
+        high_won = len([s for s in high_conf if s.get("outcome") == "WON"])
+        high_closed = len([s for s in high_conf if s.get("outcome") in ["WON", "LOST"]])
+        high_win_rate = round((high_won / high_closed * 100), 1) if high_closed > 0 else 0
+        
+        good_won = len([s for s in good_conf if s.get("outcome") == "WON"])
+        good_closed = len([s for s in good_conf if s.get("outcome") in ["WON", "LOST"]])
+        good_win_rate = round((good_won / good_closed * 100), 1) if good_closed > 0 else 0
+        
+        # Stats by pair
+        pairs_stats = {}
+        for pair in CURRENCY_PAIRS:
+            pair_signals = [s for s in all_signals if s.get("pair") == pair]
+            pair_won = len([s for s in pair_signals if s.get("outcome") == "WON"])
+            pair_closed = len([s for s in pair_signals if s.get("outcome") in ["WON", "LOST"]])
+            pairs_stats[pair] = {
+                "total": len(pair_signals),
+                "won": pair_won,
+                "lost": pair_closed - pair_won,
+                "win_rate": round((pair_won / pair_closed * 100), 1) if pair_closed > 0 else 0
+            }
+        
+        return {
+            "total_signals": total,
+            "active": active,
+            "won": won,
+            "lost": lost,
+            "expired": expired,
+            "win_rate": win_rate,
+            "total_pips": round(total_pips, 1),
+            "high_confidence": {
+                "total": len(high_conf),
+                "won": high_won,
+                "win_rate": high_win_rate
+            },
+            "good_confidence": {
+                "total": len(good_conf),
+                "won": good_won,
+                "win_rate": good_win_rate
+            },
+            "by_pair": pairs_stats
+        }
+    except Exception as e:
+        logger.error(f"Error fetching signal stats: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/signal-history/check-outcomes")
+async def check_signal_outcomes():
+    """Check and update outcomes for active signals based on current prices"""
+    try:
+        # Get live rates
+        rates = await get_live_forex_rates()
+        
+        # Get all active signals
+        active_signals = await db.signal_history.find({"outcome": "ACTIVE"}, {"_id": 0}).to_list(length=100)
+        
+        updated_count = 0
+        results = []
+        
+        for signal in active_signals:
+            pair = signal.get("pair")
+            current_price = rates.get(pair)
+            
+            if not current_price:
+                continue
+            
+            entry_price = signal.get("entry_price")
+            target_price = signal.get("target_price")
+            stop_loss_price = signal.get("stop_loss_price")
+            signal_type = signal.get("signal_type")
+            is_buy = "BUY" in signal_type
+            
+            # Calculate pips
+            pip_value = 0.01 if "JPY" in pair else 0.0001
+            if "XAU" in pair:
+                pip_value = 1.0
+            
+            outcome = None
+            pips_result = 0
+            
+            if is_buy:
+                pips_result = (current_price - entry_price) / pip_value
+                if current_price >= target_price:
+                    outcome = "WON"
+                    pips_result = (target_price - entry_price) / pip_value
+                elif current_price <= stop_loss_price:
+                    outcome = "LOST"
+                    pips_result = (stop_loss_price - entry_price) / pip_value
+            else:  # SELL
+                pips_result = (entry_price - current_price) / pip_value
+                if current_price <= target_price:
+                    outcome = "WON"
+                    pips_result = (entry_price - target_price) / pip_value
+                elif current_price >= stop_loss_price:
+                    outcome = "LOST"
+                    pips_result = (entry_price - stop_loss_price) / pip_value
+            
+            # Check for expiry (signals older than 24 hours)
+            created_at = signal.get("created_at")
+            if isinstance(created_at, str):
+                created_at = datetime.fromisoformat(created_at.replace('Z', '+00:00'))
+            
+            age_hours = (datetime.now(timezone.utc) - created_at).total_seconds() / 3600
+            if age_hours > 24 and outcome is None:
+                outcome = "EXPIRED"
+                pips_result = (current_price - entry_price) / pip_value if is_buy else (entry_price - current_price) / pip_value
+            
+            if outcome:
+                # Update the signal
+                await db.signal_history.update_one(
+                    {"id": signal.get("id")},
+                    {"$set": {
+                        "outcome": outcome,
+                        "pips_result": round(pips_result, 1),
+                        "exit_price": current_price,
+                        "closed_at": datetime.now(timezone.utc)
+                    }}
+                )
+                updated_count += 1
+                results.append({
+                    "pair": pair,
+                    "signal_type": signal_type,
+                    "outcome": outcome,
+                    "pips": round(pips_result, 1)
+                })
+        
+        return {
+            "checked": len(active_signals),
+            "updated": updated_count,
+            "results": results
+        }
+    except Exception as e:
+        logger.error(f"Error checking outcomes: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.delete("/signal-history/{signal_id}")
+async def delete_signal_history(signal_id: str):
+    """Delete a signal from history"""
+    try:
+        result = await db.signal_history.delete_one({"id": signal_id})
+        if result.deleted_count == 0:
+            raise HTTPException(status_code=404, detail="Signal not found")
+        return {"success": True, "message": "Signal deleted"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error deleting signal: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.delete("/signal-history")
+async def clear_signal_history():
+    """Clear all signal history"""
+    try:
+        result = await db.signal_history.delete_many({})
+        return {"success": True, "deleted": result.deleted_count}
+    except Exception as e:
+        logger.error(f"Error clearing history: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 # Include the router
 app.include_router(api_router)
 
