@@ -1466,6 +1466,241 @@ function App() {
             )}
           </div>
 
+          {/* Performance Analytics Panel */}
+          <div className="bg-gradient-to-r from-indigo-900/50 to-purple-900/50 rounded-lg p-4 border border-indigo-700/50" data-testid="analytics-panel">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-lg font-semibold flex items-center gap-2">
+                <BarChart3 className="w-5 h-5 text-indigo-400" />
+                Performance Analytics
+              </h3>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-xs"
+                onClick={() => {
+                  setShowAnalytics(!showAnalytics);
+                  if (!showAnalytics) fetchAnalytics();
+                }}
+                data-testid="toggle-analytics-btn"
+              >
+                {showAnalytics ? 'Hide' : 'Show'}
+              </Button>
+            </div>
+
+            {showAnalytics && analytics && (
+              <>
+                {!analytics.has_data ? (
+                  <div className="text-center py-4 text-gray-400">
+                    <Activity className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                    <p className="text-sm">{analytics.message}</p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {/* Summary Stats */}
+                    <div className="bg-gray-800/50 rounded-lg p-3">
+                      <h4 className="text-xs font-semibold text-indigo-300 uppercase tracking-wider mb-2">Overall Performance</h4>
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div>
+                          <div className={`text-2xl font-bold ${analytics.summary.overall_win_rate >= 50 ? 'text-green-400' : 'text-red-400'}`}>
+                            {analytics.summary.overall_win_rate}%
+                          </div>
+                          <div className="text-[10px] text-gray-400">Win Rate</div>
+                        </div>
+                        <div>
+                          <div className={`text-2xl font-bold ${analytics.summary.total_pips >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                            {analytics.summary.total_pips >= 0 ? '+' : ''}{analytics.summary.total_pips}
+                          </div>
+                          <div className="text-[10px] text-gray-400">Total Pips</div>
+                        </div>
+                        <div>
+                          <div className="text-2xl font-bold text-blue-400">
+                            {analytics.summary.total_closed}
+                          </div>
+                          <div className="text-[10px] text-gray-400">Trades</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Best & Worst Trades */}
+                    {(analytics.summary.best_trade || analytics.summary.worst_trade) && (
+                      <div className="grid grid-cols-2 gap-2">
+                        {analytics.summary.best_trade && (
+                          <div className="bg-green-900/30 border border-green-700/50 rounded p-2">
+                            <div className="text-[10px] text-green-400 uppercase">Best Trade</div>
+                            <div className="font-bold text-sm">{analytics.summary.best_trade.pair}</div>
+                            <div className="text-green-400 text-lg font-bold">+{analytics.summary.best_trade.pips} pips</div>
+                          </div>
+                        )}
+                        {analytics.summary.worst_trade && (
+                          <div className="bg-red-900/30 border border-red-700/50 rounded p-2">
+                            <div className="text-[10px] text-red-400 uppercase">Worst Trade</div>
+                            <div className="font-bold text-sm">{analytics.summary.worst_trade.pair}</div>
+                            <div className="text-red-400 text-lg font-bold">{analytics.summary.worst_trade.pips} pips</div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Best Performing Pairs */}
+                    {analytics.best_pairs && analytics.best_pairs.length > 0 && (
+                      <div className="bg-gray-800/50 rounded-lg p-3">
+                        <h4 className="text-xs font-semibold text-green-400 uppercase tracking-wider mb-2">🏆 Best Performing Pairs</h4>
+                        <div className="space-y-2">
+                          {analytics.best_pairs.map((pair, idx) => (
+                            <div key={pair.pair} className="flex items-center justify-between bg-gray-700/30 rounded p-2">
+                              <div className="flex items-center gap-2">
+                                <span className="text-yellow-400 font-bold">{idx === 0 ? '🥇' : idx === 1 ? '🥈' : '🥉'}</span>
+                                <span className="font-semibold">{pair.pair}</span>
+                              </div>
+                              <div className="text-right">
+                                <div className="text-green-400 font-bold">{pair.win_rate}%</div>
+                                <div className="text-[10px] text-gray-400">{pair.won}W / {pair.lost}L ({pair.total_pips} pips)</div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Optimal Trading Hours */}
+                    {analytics.optimal_hours && analytics.optimal_hours.length > 0 && (
+                      <div className="bg-gray-800/50 rounded-lg p-3">
+                        <h4 className="text-xs font-semibold text-blue-400 uppercase tracking-wider mb-2">⏰ Optimal Trading Hours (UTC)</h4>
+                        <div className="flex flex-wrap gap-2">
+                          {analytics.optimal_hours.map((hour, idx) => (
+                            <div 
+                              key={hour.hour} 
+                              className={`px-3 py-2 rounded-lg text-center ${
+                                idx === 0 ? 'bg-blue-600/50 border border-blue-500' : 'bg-gray-700/50'
+                              }`}
+                            >
+                              <div className="font-bold text-sm">{hour.label}</div>
+                              <div className={`text-lg font-bold ${hour.win_rate >= 50 ? 'text-green-400' : 'text-red-400'}`}>
+                                {hour.win_rate}%
+                              </div>
+                              <div className="text-[9px] text-gray-400">{hour.signals} trades</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Performance by Day */}
+                    {analytics.performance_by_day && Object.keys(analytics.performance_by_day).some(d => analytics.performance_by_day[d].signals > 0) && (
+                      <div className="bg-gray-800/50 rounded-lg p-3">
+                        <h4 className="text-xs font-semibold text-purple-400 uppercase tracking-wider mb-2">📅 Performance by Day</h4>
+                        <div className="grid grid-cols-7 gap-1 text-center">
+                          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, idx) => {
+                            const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+                            const dayData = analytics.performance_by_day[dayNames[idx]];
+                            return (
+                              <div key={day} className="bg-gray-700/30 rounded p-1">
+                                <div className="text-[9px] text-gray-400">{day}</div>
+                                <div className={`text-sm font-bold ${
+                                  dayData.signals === 0 ? 'text-gray-500' :
+                                  dayData.win_rate >= 50 ? 'text-green-400' : 'text-red-400'
+                                }`}>
+                                  {dayData.signals > 0 ? `${dayData.win_rate}%` : '-'}
+                                </div>
+                                <div className="text-[8px] text-gray-500">{dayData.signals || 0}</div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Performance by Confidence */}
+                    {analytics.performance_by_confidence && Object.keys(analytics.performance_by_confidence).length > 0 && (
+                      <div className="bg-gray-800/50 rounded-lg p-3">
+                        <h4 className="text-xs font-semibold text-yellow-400 uppercase tracking-wider mb-2">📊 Confidence Level Analysis</h4>
+                        <div className="grid grid-cols-2 gap-2">
+                          {analytics.performance_by_confidence.HIGH && (
+                            <div className="bg-yellow-900/30 border border-yellow-700/50 rounded p-2">
+                              <div className="flex items-center gap-1 mb-1">
+                                <span className="text-yellow-400">⭐</span>
+                                <span className="text-xs font-semibold">HIGH Confidence</span>
+                              </div>
+                              <div className={`text-xl font-bold ${analytics.performance_by_confidence.HIGH.win_rate >= 50 ? 'text-green-400' : 'text-red-400'}`}>
+                                {analytics.performance_by_confidence.HIGH.win_rate}%
+                              </div>
+                              <div className="text-[10px] text-gray-400">
+                                {analytics.performance_by_confidence.HIGH.won}W / {analytics.performance_by_confidence.HIGH.lost}L
+                              </div>
+                            </div>
+                          )}
+                          {analytics.performance_by_confidence.GOOD && (
+                            <div className="bg-blue-900/30 border border-blue-700/50 rounded p-2">
+                              <div className="flex items-center gap-1 mb-1">
+                                <span className="text-blue-400">✓</span>
+                                <span className="text-xs font-semibold">GOOD Confidence</span>
+                              </div>
+                              <div className={`text-xl font-bold ${analytics.performance_by_confidence.GOOD.win_rate >= 50 ? 'text-green-400' : 'text-red-400'}`}>
+                                {analytics.performance_by_confidence.GOOD.win_rate}%
+                              </div>
+                              <div className="text-[10px] text-gray-400">
+                                {analytics.performance_by_confidence.GOOD.won}W / {analytics.performance_by_confidence.GOOD.lost}L
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Win Rate Trend Chart */}
+                    {analytics.win_rate_trend && analytics.win_rate_trend.length > 1 && (
+                      <div className="bg-gray-800/50 rounded-lg p-3">
+                        <h4 className="text-xs font-semibold text-cyan-400 uppercase tracking-wider mb-2">📈 Win Rate Trend</h4>
+                        <ResponsiveContainer width="100%" height={100}>
+                          <LineChart data={analytics.win_rate_trend} margin={{ top: 5, right: 5, left: 5, bottom: 5 }}>
+                            <XAxis 
+                              dataKey="date" 
+                              tick={{ fill: '#9ca3af', fontSize: 8 }}
+                              tickFormatter={(value) => value.slice(5)}
+                            />
+                            <YAxis 
+                              domain={[0, 100]} 
+                              tick={{ fill: '#9ca3af', fontSize: 8 }}
+                              ticks={[0, 50, 100]}
+                            />
+                            <Tooltip 
+                              contentStyle={{ backgroundColor: '#1f2937', border: '1px solid #374151', borderRadius: '8px', fontSize: '11px' }}
+                              formatter={(value) => [`${value}%`, 'Win Rate']}
+                            />
+                            <ReferenceLine y={50} stroke="#6b7280" strokeDasharray="3 3" />
+                            <Line 
+                              type="monotone" 
+                              dataKey="cumulative_win_rate" 
+                              stroke="#06b6d4" 
+                              strokeWidth={2} 
+                              dot={{ fill: '#06b6d4', r: 3 }}
+                              name="Cumulative Win Rate"
+                            />
+                          </LineChart>
+                        </ResponsiveContainer>
+                      </div>
+                    )}
+
+                    {/* Refresh Button */}
+                    <Button
+                      className="w-full bg-indigo-700 hover:bg-indigo-600 text-xs"
+                      onClick={fetchAnalytics}
+                      data-testid="refresh-analytics-btn"
+                    >
+                      🔄 Refresh Analytics
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
+
+            {!showAnalytics && (
+              <div className="text-center py-2 text-xs text-gray-400">
+                Click 'Show' to view detailed performance analytics
+              </div>
+            )}
+          </div>
+
           {/* Create Signal Panel */}
           <div className="bg-gray-900 rounded-lg p-4 border border-gray-800" data-testid="create-signal-panel">
             <h3 className="text-lg font-semibold mb-4">Create Signal</h3>
