@@ -680,6 +680,17 @@ function App() {
     return () => clearInterval(priceInterval);
   }, [fetchAllLivePrices]);
 
+  // Fetch signal history on mount and when filter changes
+  useEffect(() => {
+    fetchSignalHistory();
+  }, [fetchSignalHistory]);
+
+  // Check outcomes every 30 seconds
+  useEffect(() => {
+    const outcomeInterval = setInterval(checkOutcomes, 30000);
+    return () => clearInterval(outcomeInterval);
+  }, [checkOutcomes]);
+
   const createSignal = async () => {
     try {
       await axios.post(`${API}/signals`, {
