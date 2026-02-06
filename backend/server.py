@@ -1033,30 +1033,34 @@ async def get_signal_alerts():
             confidence = ""
             reasons = []
             
-            # Require at least 70% score for any signal
-            if buy_score >= 80 and buy_score > sell_score + 20:
+            # Calculate total possible score and percentage
+            total_buy = buy_score
+            total_sell = sell_score
+            
+            # Require at least 65% score for any signal (more precise than before)
+            if total_buy >= 75 and total_buy > total_sell + 20:
                 signal_type = "STRONG BUY"
-                strength = min(buy_score, 100)
+                strength = min(total_buy, 100)
                 confidence = "HIGH"
                 reasons = buy_reasons
-            elif buy_score >= 70 and buy_score > sell_score + 15:
+            elif total_buy >= 65 and total_buy > total_sell + 10:
                 signal_type = "BUY"
-                strength = buy_score
+                strength = total_buy
                 confidence = "GOOD"
                 reasons = buy_reasons
-            elif sell_score >= 80 and sell_score > buy_score + 20:
+            elif total_sell >= 75 and total_sell > total_buy + 20:
                 signal_type = "STRONG SELL"
-                strength = min(sell_score, 100)
+                strength = min(total_sell, 100)
                 confidence = "HIGH"
                 reasons = sell_reasons
-            elif sell_score >= 70 and sell_score > buy_score + 15:
+            elif total_sell >= 65 and total_sell > total_buy + 10:
                 signal_type = "SELL"
-                strength = sell_score
+                strength = total_sell
                 confidence = "GOOD"
                 reasons = sell_reasons
             
-            # Only add HIGH CONFIDENCE alerts (70%+)
-            if signal_type and strength >= 70:
+            # Only add alerts with 65%+ confidence
+            if signal_type and strength >= 65:
                 decimals = 2 if "JPY" in pair or "XAU" in pair else 5
                 alerts.append({
                     "pair": pair,
