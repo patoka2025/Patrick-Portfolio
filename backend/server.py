@@ -1382,6 +1382,252 @@ async def clear_signal_history():
         logger.error(f"Error clearing history: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+@api_router.get("/signal-history/analytics")
+async def get_signal_analytics():
+    """Get comprehensive performance analytics for signal history"""
+    try:
+        # Get all closed signals (WON, LOST, EXPIRED)
+        all_signals = await db.signal_history.find({}, {"_id": 0}).to_list(length=5000)
+        closed_signals = [s for s in all_signals if s.get("outcome") in ["WON", "LOST"]]
+        
+        if not closed_signals:
+            return {
+                "has_data": False,
+                "message": "No closed signals yet. Track signals and wait for outcomes.",
+                "win_rate_trend": [],
+                "performance_by_pair": {},
+                "performance_by_hour": {},
+                "performance_by_day": {},
+                "performance_by_confidence": {},
+                "performance_by_signal_type": {},
+                "best_pairs": [],
+                "worst_pairs": [],
+                "optimal_hours": [],
+                "summary": {
+                    "total_closed": 0,
+                    "total_won": 0,
+                    "total_lost": 0,
+                    "overall_win_rate": 0,
+                    "total_pips": 0,
+                    "avg_pips_per_trade": 0,
+                    "best_trade": None,
+                    "worst_trade": None
+                }
+            }
+        
+        # ===== WIN RATE TREND OVER TIME =====
+        # Group signals by date
+        signals_by_date = {}
+        for sig in closed_signals:
+            created_at = sig.get("created_at")
+            if isinstance(created_at, str):
+                created_at = datetime.fromisoformat(created_at.replace('Z', '+00:00'))
+            elif isinstance(created_at, datetime) and created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=timezone.utc)
+            
+            date_key = created_at.strftime("%Y-%m-%d")
+            if date_key not in signals_by_date:
+                signals_by_date[date_key] = {"won": 0, "lost": 0, "pips": 0}
+            
+            if sig.get("outcome") == "WON":
+                signals_by_date[date_key]["won"] += 1
+            else:
+                signals_by_date[date_key]["lost"] += 1
+            signals_by_date[date_key]["pips"] += sig.get("pips_result", 0) or 0
+        
+        # Create trend data sorted by date
+        win_rate_trend = []
+        cumulative_won = 0
+        cumulative_total = 0
+        for date in sorted(signals_by_date.keys()):
+            data = signals_by_date[date]
+            daily_total = data["won"] + data["lost"]
+            daily_win_rate = round((data["won"] / daily_total * 100), 1) if daily_total > 0 else 0
+            
+            cumulative_won += data["won"]
+            cumulative_total += daily_total
+            cumulative_win_rate = round((cumulative_won / cumulative_total * 100), 1) if cumulative_total > 0 else 0
+            
+            win_rate_trend.append({
+                "date": date,
+                "daily_win_rate": daily_win_rate,
+                "cumulative_win_rate": cumulative_win_rate,
+                "signals": daily_total,
+                "won": data["won"],
+                "lost": data["lost"],
+                "pips": round(data["pips"], 1)
+            })
+        
+        # ===== PERFORMANCE BY PAIR =====
+        performance_by_pair = {}
+        for pair in CURRENCY_PAIRS:
+            pair_signals = [s for s in closed_signals if s.get("pair") == pair]
+            if pair_signals:
+                won = len([s for s in pair_signals if s.get("outcome") == "WON"])
+                lost = len([s for s in pair_signals if s.get("outcome") == "LOST"])
+                total_pips = sum([s.get("pips_result", 0) or 0 for s in pair_signals])
+                win_rate = round((won / (won + lost) * 100), 1) if (won + lost) > 0 else 0
+                avg_pips = round(total_pips / len(pair_signals), 1) if pair_signals else 0
+                
+                performance_by_pair[pair] = {
+                    "total": len(pair_signals),
+                    "won": won,
+                    "lost": lost,
+                    "win_rate": win_rate,
+                    "total_pips": round(total_pips, 1),
+                    "avg_pips": avg_pips
+                }
+        
+        # Sort pairs by win rate for best/worst
+        sorted_pairs = sorted(
+            [(pair, data) for pair, data in performance_by_pair.items() if data["total"] >= 1],
+            key=lambda x: (x[1]["win_rate"], x[1]["total_pips"]),
+            reverse=True
+        )
+        best_pairs = [{"pair": p, **d} for p, d in sorted_pairs[:3]]
+        worst_pairs = [{"pair": p, **d} for p, d in sorted_pairs[-3:][::-1]] if len(sorted_pairs) > 3 else []
+        
+        # ===== PERFORMANCE BY HOUR =====
+        performance_by_hour = {}
+        for hour in range(24):
+            performance_by_hour[hour] = {"won": 0, "lost": 0, "pips": 0, "signals": 0}
+        
+        for sig in closed_signals:
+            created_at = sig.get("created_at")
+            if isinstance(created_at, str):
+                created_at = datetime.fromisoformat(created_at.replace('Z', '+00:00'))
+            elif isinstance(created_at, datetime) and created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=timezone.utc)
+            
+            hour = created_at.hour
+            performance_by_hour[hour]["signals"] += 1
+            performance_by_hour[hour]["pips"] += sig.get("pips_result", 0) or 0
+            if sig.get("outcome") == "WON":
+                performance_by_hour[hour]["won"] += 1
+            else:
+                performance_by_hour[hour]["lost"] += 1
+        
+        # Calculate win rates for each hour
+        for hour in performance_by_hour:
+            data = performance_by_hour[hour]
+            total = data["won"] + data["lost"]
+            data["win_rate"] = round((data["won"] / total * 100), 1) if total > 0 else 0
+            data["avg_pips"] = round(data["pips"] / total, 1) if total > 0 else 0
+        
+        # Find optimal hours (top 3 by win rate with at least 1 signal)
+        sorted_hours = sorted(
+            [(h, d) for h, d in performance_by_hour.items() if d["signals"] >= 1],
+            key=lambda x: (x[1]["win_rate"], x[1]["avg_pips"]),
+            reverse=True
+        )
+        optimal_hours = [{"hour": h, "label": f"{h:02d}:00", **d} for h, d in sorted_hours[:5]]
+        
+        # ===== PERFORMANCE BY DAY OF WEEK =====
+        day_names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        performance_by_day = {day: {"won": 0, "lost": 0, "pips": 0, "signals": 0} for day in day_names}
+        
+        for sig in closed_signals:
+            created_at = sig.get("created_at")
+            if isinstance(created_at, str):
+                created_at = datetime.fromisoformat(created_at.replace('Z', '+00:00'))
+            elif isinstance(created_at, datetime) and created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=timezone.utc)
+            
+            day_name = day_names[created_at.weekday()]
+            performance_by_day[day_name]["signals"] += 1
+            performance_by_day[day_name]["pips"] += sig.get("pips_result", 0) or 0
+            if sig.get("outcome") == "WON":
+                performance_by_day[day_name]["won"] += 1
+            else:
+                performance_by_day[day_name]["lost"] += 1
+        
+        for day in performance_by_day:
+            data = performance_by_day[day]
+            total = data["won"] + data["lost"]
+            data["win_rate"] = round((data["won"] / total * 100), 1) if total > 0 else 0
+        
+        # ===== PERFORMANCE BY CONFIDENCE LEVEL =====
+        performance_by_confidence = {}
+        for conf in ["HIGH", "GOOD"]:
+            conf_signals = [s for s in closed_signals if s.get("confidence") == conf]
+            if conf_signals:
+                won = len([s for s in conf_signals if s.get("outcome") == "WON"])
+                total_pips = sum([s.get("pips_result", 0) or 0 for s in conf_signals])
+                performance_by_confidence[conf] = {
+                    "total": len(conf_signals),
+                    "won": won,
+                    "lost": len(conf_signals) - won,
+                    "win_rate": round((won / len(conf_signals) * 100), 1),
+                    "total_pips": round(total_pips, 1),
+                    "avg_pips": round(total_pips / len(conf_signals), 1)
+                }
+        
+        # ===== PERFORMANCE BY SIGNAL TYPE =====
+        performance_by_signal_type = {}
+        for sig_type in ["BUY", "SELL", "STRONG BUY", "STRONG SELL"]:
+            type_signals = [s for s in closed_signals if s.get("signal_type") == sig_type]
+            if type_signals:
+                won = len([s for s in type_signals if s.get("outcome") == "WON"])
+                total_pips = sum([s.get("pips_result", 0) or 0 for s in type_signals])
+                performance_by_signal_type[sig_type] = {
+                    "total": len(type_signals),
+                    "won": won,
+                    "lost": len(type_signals) - won,
+                    "win_rate": round((won / len(type_signals) * 100), 1),
+                    "total_pips": round(total_pips, 1)
+                }
+        
+        # ===== SUMMARY STATS =====
+        total_won = len([s for s in closed_signals if s.get("outcome") == "WON"])
+        total_lost = len(closed_signals) - total_won
+        total_pips = sum([s.get("pips_result", 0) or 0 for s in closed_signals])
+        
+        # Best and worst trades
+        sorted_by_pips = sorted(closed_signals, key=lambda x: x.get("pips_result", 0) or 0, reverse=True)
+        best_trade = None
+        worst_trade = None
+        if sorted_by_pips:
+            best = sorted_by_pips[0]
+            best_trade = {
+                "pair": best.get("pair"),
+                "signal_type": best.get("signal_type"),
+                "pips": best.get("pips_result"),
+                "outcome": best.get("outcome")
+            }
+            worst = sorted_by_pips[-1]
+            worst_trade = {
+                "pair": worst.get("pair"),
+                "signal_type": worst.get("signal_type"),
+                "pips": worst.get("pips_result"),
+                "outcome": worst.get("outcome")
+            }
+        
+        return {
+            "has_data": True,
+            "win_rate_trend": win_rate_trend,
+            "performance_by_pair": performance_by_pair,
+            "performance_by_hour": performance_by_hour,
+            "performance_by_day": performance_by_day,
+            "performance_by_confidence": performance_by_confidence,
+            "performance_by_signal_type": performance_by_signal_type,
+            "best_pairs": best_pairs,
+            "worst_pairs": worst_pairs,
+            "optimal_hours": optimal_hours,
+            "summary": {
+                "total_closed": len(closed_signals),
+                "total_won": total_won,
+                "total_lost": total_lost,
+                "overall_win_rate": round((total_won / len(closed_signals) * 100), 1),
+                "total_pips": round(total_pips, 1),
+                "avg_pips_per_trade": round(total_pips / len(closed_signals), 1),
+                "best_trade": best_trade,
+                "worst_trade": worst_trade
+            }
+        }
+    except Exception as e:
+        logger.error(f"Error getting analytics: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 # Include the router
 app.include_router(api_router)
 
