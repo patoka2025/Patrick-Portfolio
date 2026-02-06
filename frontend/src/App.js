@@ -707,6 +707,13 @@ function App() {
     return () => clearInterval(outcomeInterval);
   }, [checkOutcomes]);
 
+  // Fetch analytics when showAnalytics changes
+  useEffect(() => {
+    if (showAnalytics) {
+      fetchAnalytics();
+    }
+  }, [showAnalytics, fetchAnalytics]);
+
   const createSignal = async () => {
     try {
       await axios.post(`${API}/signals`, {
