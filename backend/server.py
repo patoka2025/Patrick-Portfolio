@@ -1062,11 +1062,13 @@ async def get_signal_alerts():
                     "pair": pair,
                     "signal": signal_type,
                     "strength": strength,
+                    "confidence": confidence,
                     "price": round(live_rate, decimals),
-                    "reasons": reasons[:3],  # Top 3 reasons
+                    "reasons": reasons[:4],  # Top 4 reasons
                     "rsi": round(rsi_value, 1),
                     "macd": "Bullish" if macd_value > 0 else "Bearish",
-                    "stochastic_k": round(stoch_k[-1], 1),
+                    "stochastic_k": round(stoch_k_val, 1),
+                    "bb_percent": round(bb_percent, 1),
                     "timestamp": datetime.now(timezone.utc).isoformat()
                 })
                 
