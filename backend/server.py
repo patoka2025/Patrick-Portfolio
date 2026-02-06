@@ -1271,7 +1271,7 @@ async def check_signal_outcomes():
     """Check and update outcomes for active signals based on current prices"""
     try:
         # Get live rates
-        rates = await get_live_forex_rates()
+        rates = await fetch_live_forex_rates()
         
         # Get all active signals
         active_signals = await db.signal_history.find({"outcome": "ACTIVE"}, {"_id": 0}).to_list(length=100)
