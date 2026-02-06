@@ -247,6 +247,29 @@ class SignalUpdate(BaseModel):
     status: Optional[str] = None
     pips: Optional[float] = None
 
+# Signal History Models for tracking automated alerts
+class SignalHistory(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    pair: str
+    signal_type: str  # BUY, SELL, STRONG BUY, STRONG SELL
+    entry_price: float
+    strength: int  # Confidence percentage
+    confidence: str  # HIGH or GOOD
+    reasons: List[str]
+    rsi: float
+    macd: str
+    stochastic_k: float
+    bb_percent: float
+    # Tracking fields
+    target_price: Optional[float] = None
+    stop_loss_price: Optional[float] = None
+    exit_price: Optional[float] = None
+    outcome: str = "ACTIVE"  # ACTIVE, WON, LOST, EXPIRED
+    pips_result: Optional[float] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    closed_at: Optional[datetime] = None
+
 class CandleData(BaseModel):
     time: str
     open: float
