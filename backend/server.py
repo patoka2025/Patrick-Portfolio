@@ -1321,6 +1321,9 @@ async def check_signal_outcomes():
             created_at = signal.get("created_at")
             if isinstance(created_at, str):
                 created_at = datetime.fromisoformat(created_at.replace('Z', '+00:00'))
+            elif isinstance(created_at, datetime) and created_at.tzinfo is None:
+                # Make naive datetime timezone-aware
+                created_at = created_at.replace(tzinfo=timezone.utc)
             
             age_hours = (datetime.now(timezone.utc) - created_at).total_seconds() / 3600
             if age_hours > 24 and outcome is None:
