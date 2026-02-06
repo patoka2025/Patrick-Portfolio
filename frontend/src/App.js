@@ -489,6 +489,10 @@ function App() {
   const [historyFilter, setHistoryFilter] = useState("ALL");
   const [showHistory, setShowHistory] = useState(false);
 
+  // Analytics state
+  const [analytics, setAnalytics] = useState(null);
+  const [showAnalytics, setShowAnalytics] = useState(false);
+
   // Fetch signal history
   const fetchSignalHistory = useCallback(async () => {
     try {
@@ -506,6 +510,18 @@ function App() {
       console.error("Error fetching signal history:", error);
     }
   }, [historyFilter]);
+
+  // Fetch analytics
+  const fetchAnalytics = useCallback(async () => {
+    try {
+      const response = await axios.get(`${API}/signal-history/analytics`);
+      if (response.data) {
+        setAnalytics(response.data);
+      }
+    } catch (error) {
+      console.error("Error fetching analytics:", error);
+    }
+  }, []);
 
   // Track a signal alert
   const trackSignal = useCallback(async (alert) => {
