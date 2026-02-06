@@ -475,6 +475,58 @@ function App() {
   const [targetPips, setTargetPips] = useState("50");
   const [stopLossPips, setStopLossPips] = useState("30");
 
+  // Signal History state
+  const [signalHistory, setSignalHistory] = useState([]);
+  const [historyStats, setHistoryStats] = useState({
+    total_signals: 0,
+    active: 0,
+    won: 0,
+    lost: 0,
+    expired: 0,
+    win_rate: 0,
+    total_pips: 0
+  });
+  const [historyFilter, setHistoryFilter] = useState("ALL");
+  const [showHistory, setShowHistory] = useState(false);
+
+  // Fetch signal history
+  const fetchSignalHistory = useCallback(async () => {
+    try {
+      const [historyRes, statsRes] = await Promise.all([
+        axios.get(`${API}/signal-history?limit=50&outcome=${historyFilter}`),
+        axios.get(`${API}/signal-history/stats`)
+      ]);
+      if (historyRes.data.signals) {
+        setSignalHistory(historyRes.data.signals);
+      }
+      if (statsRes.data) {
+        setHistoryStats(statsRes.data);
+      }
+    } catch (error) {
+      console.error("Error fetching signal history:", error);
+    }
+  }, [historyFilter]);
+
+  // Track a signal alert
+  const trackSignal = useCallback(async (alert) => {
+    try {
+      await axios.post(`${API}/signal-history/track`, alert);
+      fetchSignalHistory();
+    } catch (error) {
+      console.error("Error tracking signal:", error);
+    }
+  }, [fetchSignalHistory]);
+
+  // Check outcomes for active signals
+  const checkOutcomes = useCallback(async () => {
+    try {
+      await axios.post(`${API}/signal-history/check-outcomes`);
+      fetchSignalHistory();
+    } catch (error) {
+      console.error("Error checking outcomes:", error);
+    }
+  }, [fetchSignalHistory]);
+
   // Fetch signal alerts from all pairs
   const fetchSignalAlerts = useCallback(async () => {
     try {
