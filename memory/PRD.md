@@ -7,6 +7,7 @@ Build a comprehensive forex signal dashboard application with:
 - Live price feeds for all currency pairs including XAU/USD (Gold)
 - Automated Signal Alerts system for high-probability BUY/SELL opportunities
 - Precise signal filtering with confidence levels and reasoning
+- Signal history tracking to monitor win/loss outcomes
 
 ## Tech Stack
 - **Frontend**: React + Recharts + TailwindCSS + Shadcn/UI
@@ -36,6 +37,24 @@ Build a comprehensive forex signal dashboard application with:
   - Color-coded technical stats (RSI, Stoch, BB, MACD)
   - Live updating prices
   - Click-to-populate signal creation
+  - "Track This Signal" button
+
+### Signal History Tracking (Completed - Feb 2025)
+- [x] Backend endpoints for signal history:
+  - `POST /api/signal-history/track` - Track a signal
+  - `GET /api/signal-history` - Get signal history with filters
+  - `GET /api/signal-history/stats` - Get win/loss statistics
+  - `POST /api/signal-history/check-outcomes` - Check if signals hit targets
+  - `DELETE /api/signal-history/{id}` - Delete a signal
+- [x] Frontend Signal History panel with:
+  - Stats summary (Total, Won, Lost, Active)
+  - Win Rate display with progress bar
+  - Total Pips tracking
+  - Filter buttons (ALL, ACTIVE, WON, LOST, EXPIRED)
+  - Signal cards showing entry, target, stop loss prices
+  - Outcome indicators (checkmark for WON, X for LOST)
+  - "Check Signal Outcomes" button
+  - Auto-check every 30 seconds
 
 ## API Endpoints
 - `GET /api/` - Health check
@@ -46,6 +65,10 @@ Build a comprehensive forex signal dashboard application with:
 - `GET /api/signal-alerts` - Automated high-confidence signals
 - `POST /api/signals` - Create manual signal
 - `GET /api/signals` - List all signals
+- `POST /api/signal-history/track` - Track signal for history
+- `GET /api/signal-history` - Get tracked signals
+- `GET /api/signal-history/stats` - Get statistics
+- `POST /api/signal-history/check-outcomes` - Update signal outcomes
 
 ## Database Schema
 ```
@@ -58,17 +81,35 @@ signals collection: {
   status: string,
   created_at: datetime
 }
+
+signal_history collection: {
+  id: string,
+  pair: string,
+  signal_type: string,
+  entry_price: float,
+  strength: int,
+  confidence: string,
+  reasons: array,
+  target_price: float,
+  stop_loss_price: float,
+  exit_price: float,
+  outcome: string (ACTIVE/WON/LOST/EXPIRED),
+  pips_result: float,
+  created_at: datetime,
+  closed_at: datetime
+}
 ```
 
 ## Upcoming Tasks (P1)
-- [ ] P&L (Profit/Loss) tracking for past signals
-- [ ] Test signal creation flow
+- [ ] Test manual signal creation flow
+- [ ] Add notifications/sounds when signals close
 
 ## Future/Backlog Tasks (P2-P3)
 - [ ] User authentication
 - [ ] Add XAG/USD (Silver), BTC/USD (Crypto)
 - [ ] Customizable indicator settings
 - [ ] Premium high-frequency data API integration
+- [ ] Email/push notifications for new signals
 
 ## Key Files
 - `/app/backend/server.py` - All backend logic
@@ -77,4 +118,5 @@ signals collection: {
 
 ## Notes
 - Live prices use free APIs (ExchangeRate-API, metals.live) - not exchange-grade tick data
-- Twelve Data and Finnhub keys in .env but rate-limited
+- Signal outcomes are checked automatically every 30 seconds
+- Signals expire after 24 hours if not closed
