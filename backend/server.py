@@ -924,94 +924,139 @@ async def get_signal_alerts():
             
             macd_line, signal_line, histogram = calculate_macd(closes)
             macd_value = histogram[-1] if histogram else 0
+            macd_prev = histogram[-2] if len(histogram) > 1 else 0
             
             bb_middle, bb_upper, bb_lower = calculate_bollinger_bands(closes)
             
             stoch_k, stoch_d = calculate_stochastic(highs, lows, closes)
-            
-            # Determine signal strength and type
-            buy_signals = 0
-            sell_signals = 0
-            reasons = []
-            
-            # RSI Analysis
-            if rsi_value < 30:
-                buy_signals += 2
-                reasons.append(f"RSI oversold ({rsi_value:.1f})")
-            elif rsi_value < 40:
-                buy_signals += 1
-                reasons.append(f"RSI approaching oversold ({rsi_value:.1f})")
-            elif rsi_value > 70:
-                sell_signals += 2
-                reasons.append(f"RSI overbought ({rsi_value:.1f})")
-            elif rsi_value > 60:
-                sell_signals += 1
-                reasons.append(f"RSI approaching overbought ({rsi_value:.1f})")
-            
-            # MACD Analysis
-            if macd_value > 0 and len(histogram) > 1 and histogram[-2] < 0:
-                buy_signals += 2
-                reasons.append("MACD bullish crossover")
-            elif macd_value > 0:
-                buy_signals += 1
-                reasons.append("MACD bullish")
-            elif macd_value < 0 and len(histogram) > 1 and histogram[-2] > 0:
-                sell_signals += 2
-                reasons.append("MACD bearish crossover")
-            elif macd_value < 0:
-                sell_signals += 1
-                reasons.append("MACD bearish")
-            
-            # Bollinger Bands Analysis
-            if live_rate <= bb_lower[-1]:
-                buy_signals += 2
-                reasons.append("Price at lower Bollinger Band")
-            elif live_rate >= bb_upper[-1]:
-                sell_signals += 2
-                reasons.append("Price at upper Bollinger Band")
-            
-            # Stochastic Analysis
-            if stoch_k[-1] < 20 and stoch_d[-1] < 20:
-                buy_signals += 2
-                reasons.append(f"Stochastic oversold (K:{stoch_k[-1]:.1f})")
-            elif stoch_k[-1] < 30:
-                buy_signals += 1
-            elif stoch_k[-1] > 80 and stoch_d[-1] > 80:
-                sell_signals += 2
-                reasons.append(f"Stochastic overbought (K:{stoch_k[-1]:.1f})")
-            elif stoch_k[-1] > 70:
-                sell_signals += 1
+            stoch_k_val = stoch_k[-1]
+            stoch_d_val = stoch_d[-1]
+            stoch_k_prev = stoch_k[-2] if len(stoch_k) > 1 else 50
+            stoch_d_prev = stoch_d[-2] if len(stoch_d) > 1 else 50
             
             # Trend Analysis
             sma_20 = sum(closes[-20:]) / 20 if len(closes) >= 20 else live_rate
             sma_50 = sum(closes[-50:]) / 50 if len(closes) >= 50 else live_rate
             
-            if live_rate > sma_20 > sma_50:
-                buy_signals += 1
-                reasons.append("Strong uptrend")
-            elif live_rate < sma_20 < sma_50:
-                sell_signals += 1
-                reasons.append("Strong downtrend")
+            # PRECISE SIGNAL SCORING SYSTEM
+            # Each indicator can contribute 0-25 points (total max 100)
+            buy_score = 0
+            sell_score = 0
+            buy_reasons = []
+            sell_reasons = []
             
-            # Determine signal type and strength
+            # 1. RSI SIGNAL (0-25 points)
+            if rsi_value <= 25:
+                buy_score += 25
+                buy_reasons.append(f"🔥 RSI extremely oversold ({rsi_value:.1f})")
+            elif rsi_value <= 30:
+                buy_score += 20
+                buy_reasons.append(f"✅ RSI oversold ({rsi_value:.1f})")
+            elif rsi_value >= 75:
+                sell_score += 25
+                sell_reasons.append(f"🔥 RSI extremely overbought ({rsi_value:.1f})")
+            elif rsi_value >= 70:
+                sell_score += 20
+                sell_reasons.append(f"✅ RSI overbought ({rsi_value:.1f})")
+            
+            # 2. MACD SIGNAL (0-25 points) - Crossovers are key
+            macd_crossover_buy = macd_value > 0 and macd_prev <= 0
+            macd_crossover_sell = macd_value < 0 and macd_prev >= 0
+            
+            if macd_crossover_buy:
+                buy_score += 25
+                buy_reasons.append("🔥 MACD bullish crossover (STRONG)")
+            elif macd_value > 0 and macd_value > macd_prev:
+                buy_score += 15
+                buy_reasons.append("✅ MACD bullish momentum")
+            elif macd_crossover_sell:
+                sell_score += 25
+                sell_reasons.append("🔥 MACD bearish crossover (STRONG)")
+            elif macd_value < 0 and macd_value < macd_prev:
+                sell_score += 15
+                sell_reasons.append("✅ MACD bearish momentum")
+            
+            # 3. STOCHASTIC SIGNAL (0-25 points) - Crossovers in oversold/overbought
+            stoch_crossover_buy = stoch_k_val > stoch_d_val and stoch_k_prev <= stoch_d_prev
+            stoch_crossover_sell = stoch_k_val < stoch_d_val and stoch_k_prev >= stoch_d_prev
+            
+            if stoch_k_val < 20 and stoch_d_val < 20 and stoch_crossover_buy:
+                buy_score += 25
+                buy_reasons.append(f"🔥 Stochastic bullish crossover in oversold (K:{stoch_k_val:.0f})")
+            elif stoch_k_val < 25 and stoch_d_val < 25:
+                buy_score += 18
+                buy_reasons.append(f"✅ Stochastic oversold (K:{stoch_k_val:.0f})")
+            elif stoch_k_val > 80 and stoch_d_val > 80 and stoch_crossover_sell:
+                sell_score += 25
+                sell_reasons.append(f"🔥 Stochastic bearish crossover in overbought (K:{stoch_k_val:.0f})")
+            elif stoch_k_val > 75 and stoch_d_val > 75:
+                sell_score += 18
+                sell_reasons.append(f"✅ Stochastic overbought (K:{stoch_k_val:.0f})")
+            
+            # 4. BOLLINGER + TREND (0-25 points)
+            bb_percent = (live_rate - bb_lower[-1]) / (bb_upper[-1] - bb_lower[-1]) * 100 if bb_upper[-1] != bb_lower[-1] else 50
+            uptrend = live_rate > sma_20 > sma_50
+            downtrend = live_rate < sma_20 < sma_50
+            
+            if bb_percent <= 5:  # Price at or below lower BB
+                if downtrend:
+                    buy_score += 15  # Reversal potential but risky
+                    buy_reasons.append("⚠️ Price at lower BB (potential reversal)")
+                else:
+                    buy_score += 25
+                    buy_reasons.append("🔥 Price at lower BB + not in downtrend")
+            elif bb_percent <= 15:
+                buy_score += 15
+                buy_reasons.append("✅ Price near lower Bollinger Band")
+            elif bb_percent >= 95:  # Price at or above upper BB
+                if uptrend:
+                    sell_score += 15  # Reversal potential but risky
+                    sell_reasons.append("⚠️ Price at upper BB (potential reversal)")
+                else:
+                    sell_score += 25
+                    sell_reasons.append("🔥 Price at upper BB + not in uptrend")
+            elif bb_percent >= 85:
+                sell_score += 15
+                sell_reasons.append("✅ Price near upper Bollinger Band")
+            
+            # Add trend confirmation bonus
+            if uptrend and buy_score > 0:
+                buy_score += 5
+                buy_reasons.append("📈 Confirmed uptrend (SMA20 > SMA50)")
+            elif downtrend and sell_score > 0:
+                sell_score += 5
+                sell_reasons.append("📉 Confirmed downtrend (SMA20 < SMA50)")
+            
+            # DETERMINE FINAL SIGNAL - Only high confidence signals
             signal_type = None
             strength = 0
+            confidence = ""
+            reasons = []
             
-            if buy_signals >= 4 and buy_signals > sell_signals + 2:
+            # Require at least 70% score for any signal
+            if buy_score >= 80 and buy_score > sell_score + 20:
                 signal_type = "STRONG BUY"
-                strength = min(buy_signals * 10, 100)
-            elif buy_signals >= 3 and buy_signals > sell_signals:
+                strength = min(buy_score, 100)
+                confidence = "HIGH"
+                reasons = buy_reasons
+            elif buy_score >= 70 and buy_score > sell_score + 15:
                 signal_type = "BUY"
-                strength = min(buy_signals * 10, 80)
-            elif sell_signals >= 4 and sell_signals > buy_signals + 2:
+                strength = buy_score
+                confidence = "GOOD"
+                reasons = buy_reasons
+            elif sell_score >= 80 and sell_score > buy_score + 20:
                 signal_type = "STRONG SELL"
-                strength = min(sell_signals * 10, 100)
-            elif sell_signals >= 3 and sell_signals > buy_signals:
+                strength = min(sell_score, 100)
+                confidence = "HIGH"
+                reasons = sell_reasons
+            elif sell_score >= 70 and sell_score > buy_score + 15:
                 signal_type = "SELL"
-                strength = min(sell_signals * 10, 80)
+                strength = sell_score
+                confidence = "GOOD"
+                reasons = sell_reasons
             
-            # Only add alert if there's a clear signal
-            if signal_type:
+            # Only add HIGH CONFIDENCE alerts (70%+)
+            if signal_type and strength >= 70:
                 decimals = 2 if "JPY" in pair or "XAU" in pair else 5
                 alerts.append({
                     "pair": pair,
