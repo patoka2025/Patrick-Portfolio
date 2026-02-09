@@ -191,8 +191,6 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
   // Drawing tools state
   const [activeTool, setActiveTool] = useState('pointer'); // pointer, trendline, horizontal
   const [drawnLines, setDrawnLines] = useState([]);
-  const [isDrawing, setIsDrawing] = useState(false);
-  const [startPoint, setStartPoint] = useState(null);
 
   // Initialize charts
   useEffect(() => {
@@ -207,6 +205,21 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
       volumeChartRef.current.remove();
       volumeChartRef.current = null;
     }
+
+    // Patch Date.prototype.toLocaleString to handle invalid locales
+    const originalToLocaleString = Date.prototype.toLocaleString;
+    Date.prototype.toLocaleString = function(locale, options) {
+      try {
+        // If locale contains @posix, strip it
+        if (typeof locale === 'string' && locale.includes('@')) {
+          locale = locale.split('@')[0];
+        }
+        return originalToLocaleString.call(this, locale || 'en-US', options);
+      } catch (e) {
+        // Fallback to simple format
+        return this.toISOString();
+      }
+    };
 
     // Create main chart with custom localization to avoid locale issues
     const chart = createChart(chartContainerRef.current, {
