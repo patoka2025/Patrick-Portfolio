@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import "@/App.css";
 import axios from "axios";
-import { createChart, CandlestickSeries, LineSeries } from "lightweight-charts";
+import { createChart, CandlestickSeries, LineSeries, HistogramSeries } from "lightweight-charts";
 import {
   LineChart,
   Line,
@@ -38,6 +38,9 @@ import {
   Activity,
   BarChart3,
   Trash2,
+  MousePointer,
+  PenLine,
+  ArrowUpDown,
 } from "lucide-react";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
