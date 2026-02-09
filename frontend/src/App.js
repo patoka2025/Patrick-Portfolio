@@ -1492,6 +1492,7 @@ function App() {
               livePrice={liveRate}
               onAlertCreate={createPriceAlert}
               priceAlerts={priceAlerts}
+              signalAlerts={signalAlerts}
             />
           </div>
 
