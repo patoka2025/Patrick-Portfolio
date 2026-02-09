@@ -214,105 +214,119 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice, onAler
 
     // Create main chart with custom localization to avoid locale issues
     let chart;
+    let volumeChart;
+    
     try {
       chart = createChart(chartContainerRef.current, {
-      width: chartContainerRef.current.clientWidth,
-      height: 350,
-      layout: {
-        background: { type: 'solid', color: 'transparent' },
-        textColor: '#9ca3af',
-      },
-      grid: {
-        vertLines: { color: '#374151', style: 1 },
-        horzLines: { color: '#374151', style: 1 },
-      },
-      crosshair: {
-        mode: 1,
-        vertLine: { color: '#6b7280', width: 1, style: 2, labelBackgroundColor: '#374151' },
-        horzLine: { color: '#6b7280', width: 1, style: 2, labelBackgroundColor: '#374151' },
-      },
-      rightPriceScale: {
-        borderColor: '#374151',
-        scaleMargins: { top: 0.05, bottom: 0.1 },
-      },
-      timeScale: {
-        borderColor: '#374151',
-        timeVisible: false,
-        secondsVisible: false,
-      },
-      localization: {
-        locale: 'en-US',
-        dateFormat: 'yyyy-MM-dd',
-      },
-    });
+        width: chartContainerRef.current.clientWidth,
+        height: 350,
+        layout: {
+          background: { type: 'solid', color: 'transparent' },
+          textColor: '#9ca3af',
+        },
+        grid: {
+          vertLines: { color: '#374151', style: 1 },
+          horzLines: { color: '#374151', style: 1 },
+        },
+        crosshair: {
+          mode: 1,
+          vertLine: { color: '#6b7280', width: 1, style: 2, labelBackgroundColor: '#374151' },
+          horzLine: { color: '#6b7280', width: 1, style: 2, labelBackgroundColor: '#374151' },
+        },
+        rightPriceScale: {
+          borderColor: '#374151',
+          scaleMargins: { top: 0.05, bottom: 0.1 },
+        },
+        timeScale: {
+          borderColor: '#374151',
+          timeVisible: false,
+          secondsVisible: false,
+        },
+        localization: {
+          locale: 'en-US',
+          dateFormat: 'yyyy-MM-dd',
+        },
+      });
+    } catch (err) {
+      console.error('Error creating main chart:', err);
+      return;
+    }
 
     chartRef.current = chart;
 
     // Add candlestick series (v4 API)
-    candlestickSeriesRef.current = chart.addCandlestickSeries({
-      upColor: '#22c55e',
-      downColor: '#ef4444',
-      borderUpColor: '#22c55e',
-      borderDownColor: '#ef4444',
-      wickUpColor: '#22c55e',
-      wickDownColor: '#ef4444',
-    });
+    try {
+      candlestickSeriesRef.current = chart.addCandlestickSeries({
+        upColor: '#22c55e',
+        downColor: '#ef4444',
+        borderUpColor: '#22c55e',
+        borderDownColor: '#ef4444',
+        wickUpColor: '#22c55e',
+        wickDownColor: '#ef4444',
+      });
 
-    // Add Bollinger Bands (v4 API)
-    bbUpperRef.current = chart.addLineSeries({
-      color: '#8b5cf6',
-      lineWidth: 1,
-      priceLineVisible: false,
-      lastValueVisible: false,
-    });
+      // Add Bollinger Bands (v4 API)
+      bbUpperRef.current = chart.addLineSeries({
+        color: '#8b5cf6',
+        lineWidth: 1,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
 
-    bbLowerRef.current = chart.addLineSeries({
-      color: '#8b5cf6',
-      lineWidth: 1,
-      priceLineVisible: false,
-      lastValueVisible: false,
-    });
+      bbLowerRef.current = chart.addLineSeries({
+        color: '#8b5cf6',
+        lineWidth: 1,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
 
-    bbMiddleRef.current = chart.addLineSeries({
-      color: '#a78bfa',
-      lineWidth: 1,
-      lineStyle: 2,
-      priceLineVisible: false,
-      lastValueVisible: false,
-    });
+      bbMiddleRef.current = chart.addLineSeries({
+        color: '#a78bfa',
+        lineWidth: 1,
+        lineStyle: 2,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+    } catch (err) {
+      console.error('Error adding series:', err);
+    }
 
     // Create volume chart
-    const volumeChart = createChart(volumeContainerRef.current, {
-      width: volumeContainerRef.current.clientWidth,
-      height: 80,
-      layout: {
-        background: { type: 'solid', color: 'transparent' },
-        textColor: '#9ca3af',
-      },
-      grid: {
-        vertLines: { color: '#374151', style: 1 },
-        horzLines: { visible: false },
-      },
-      rightPriceScale: {
-        borderColor: '#374151',
-        scaleMargins: { top: 0.1, bottom: 0 },
-      },
-      timeScale: {
-        visible: false,
-      },
-      crosshair: {
-        mode: 0,
-      },
-    });
+    try {
+      volumeChart = createChart(volumeContainerRef.current, {
+        width: volumeContainerRef.current.clientWidth,
+        height: 80,
+        layout: {
+          background: { type: 'solid', color: 'transparent' },
+          textColor: '#9ca3af',
+        },
+        grid: {
+          vertLines: { color: '#374151', style: 1 },
+          horzLines: { visible: false },
+        },
+        rightPriceScale: {
+          borderColor: '#374151',
+          scaleMargins: { top: 0.1, bottom: 0 },
+        },
+        timeScale: {
+          visible: false,
+        },
+        crosshair: {
+          mode: 0,
+        },
+      });
 
-    volumeChartRef.current = volumeChart;
+      volumeChartRef.current = volumeChart;
 
-    // Add volume histogram (v4 API)
-    volumeSeriesRef.current = volumeChart.addHistogramSeries({
-      priceFormat: { type: 'volume' },
-      priceLineVisible: false,
-      lastValueVisible: false,
-    });
+      // Add volume histogram (v4 API)
+      volumeSeriesRef.current = volumeChart.addHistogramSeries({
+        priceFormat: { type: 'volume' },
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+    } catch (err) {
+      console.error('Error creating volume chart:', err);
+    }
 
     // Sync time scales - wrapped in try-catch to handle errors gracefully
     try {
