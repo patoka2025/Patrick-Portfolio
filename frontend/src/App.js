@@ -208,7 +208,7 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
       volumeChartRef.current = null;
     }
 
-    // Create main chart
+    // Create main chart with custom localization to avoid locale issues
     const chart = createChart(chartContainerRef.current, {
       width: chartContainerRef.current.clientWidth,
       height: 350,
@@ -231,15 +231,12 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
       },
       timeScale: {
         borderColor: '#374151',
-        timeVisible: true,
+        timeVisible: false,
         secondsVisible: false,
-        tickMarkFormatter: (time) => {
-          const date = new Date(time * 1000);
-          return `${date.getMonth() + 1}/${date.getDate()} ${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`;
-        },
-        localization: {
-          dateFormat: 'yyyy-MM-dd',
-        },
+      },
+      localization: {
+        locale: 'en-US',
+        dateFormat: 'yyyy-MM-dd',
       },
     });
 
