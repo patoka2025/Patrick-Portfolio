@@ -23,6 +23,11 @@ Build a comprehensive forex signal dashboard application with:
 - [x] Volume indicator histogram (color-coded green/red for buy/sell)
 - [x] Drawing tools: Support lines, Resistance lines, Price levels
 - [x] Active lines panel showing all drawn lines with remove buttons
+- [x] **Price Alerts** - Automatic alerts when price hits support/resistance levels
+  - Sound notifications (toggle on/off)
+  - Visual popup notifications
+  - Shows distance in pips from current price
+  - Auto-checked every 5 seconds
 - [x] Technical indicators: RSI, MACD, Bollinger Bands, Stochastic
 - [x] Live price integration with multiple free APIs
 - [x] Support for 9 currency pairs including XAU/USD
