@@ -461,8 +461,8 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice, onAler
     }
   }, [livePrice, data]);
 
-  // Add horizontal support/resistance line
-  const addHorizontalLine = (price, label, color = '#f59e0b') => {
+  // Add horizontal support/resistance line with optional alert
+  const addHorizontalLine = (price, label, color = '#f59e0b', alertType = 'level') => {
     if (!candlestickSeriesRef.current) return;
     
     const line = candlestickSeriesRef.current.createPriceLine({
@@ -474,22 +474,35 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice, onAler
       title: label,
     });
     
-    drawnLinesRef.current.push({ type: 'horizontal', line, price, label, color });
+    const lineData = { type: 'horizontal', line, price, label, color, alertType };
+    drawnLinesRef.current.push(lineData);
     setDrawnLines([...drawnLinesRef.current]);
+    
+    // Create price alert if alerts are enabled
+    if (alertsEnabled && onAlertCreate) {
+      const direction = alertType === 'support' ? 'below' : alertType === 'resistance' ? 'above' : 'both';
+      onAlertCreate({
+        pair: selectedPair,
+        price: price,
+        alert_type: alertType,
+        direction: direction,
+        label: `${label} @ ${price.toFixed(5)}`
+      });
+    }
   };
 
   // Add support line at recent low
   const addSupportLine = () => {
     if (!data || data.length === 0) return;
     const recentLow = Math.min(...data.slice(-20).map(d => d.low));
-    addHorizontalLine(recentLow, 'Support', '#22c55e');
+    addHorizontalLine(recentLow, 'Support', '#22c55e', 'support');
   };
 
   // Add resistance line at recent high
   const addResistanceLine = () => {
     if (!data || data.length === 0) return;
     const recentHigh = Math.max(...data.slice(-20).map(d => d.high));
-    addHorizontalLine(recentHigh, 'Resistance', '#ef4444');
+    addHorizontalLine(recentHigh, 'Resistance', '#ef4444', 'resistance');
   };
 
   // Add custom horizontal line
@@ -497,7 +510,7 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice, onAler
     if (!data || data.length === 0) return;
     const currentPrice = data[data.length - 1]?.close;
     if (currentPrice) {
-      addHorizontalLine(currentPrice, 'Level', '#f59e0b');
+      addHorizontalLine(currentPrice, 'Level', '#f59e0b', 'level');
     }
   };
 
