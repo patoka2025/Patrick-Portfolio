@@ -714,6 +714,17 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice, onAler
           </Button>
         </div>
         <div className="flex items-center gap-2">
+          {/* Signal Markers Toggle */}
+          <Button
+            size="sm"
+            className={`px-2 py-1 text-xs ${showSignalMarkers ? 'bg-cyan-600 hover:bg-cyan-500' : 'bg-gray-700 hover:bg-gray-600'}`}
+            onClick={() => setShowSignalMarkers(!showSignalMarkers)}
+            title={showSignalMarkers ? "Signal Markers ON - Click to Hide" : "Signal Markers OFF - Click to Show"}
+            data-testid="toggle-signals-btn"
+          >
+            <TrendingUp className="w-4 h-4 mr-1" />
+            Signals
+          </Button>
           {/* Alerts Toggle */}
           <Button
             size="sm"
