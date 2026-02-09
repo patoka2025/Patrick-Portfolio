@@ -258,10 +258,13 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice, onAler
       });
     } catch (err) {
       console.error('Error creating main chart:', err);
+      setChartError('Failed to initialize chart. Please refresh the page.');
+      setChartLoading(false);
       return;
     }
 
     chartRef.current = chart;
+    setChartLoading(false);
 
     // Add candlestick series (v4 API)
     try {
