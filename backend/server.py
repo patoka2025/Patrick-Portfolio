@@ -1628,6 +1628,173 @@ async def get_signal_analytics():
         logger.error(f"Error getting analytics: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+# ==================== PRICE ALERTS ====================
+
+class PriceAlert(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    pair: str
+    price: float
+    alert_type: str  # support, resistance, level
+    direction: str  # above, below, both
+    label: str
+    active: bool = True
+    triggered: bool = False
+    triggered_at: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+@api_router.post("/price-alerts")
+async def create_price_alert(alert_data: dict):
+    """Create a new price alert"""
+    try:
+        alert_doc = {
+            "id": str(uuid.uuid4()),
+            "pair": alert_data.get("pair"),
+            "price": alert_data.get("price"),
+            "alert_type": alert_data.get("alert_type", "level"),
+            "direction": alert_data.get("direction", "both"),  # above, below, both
+            "label": alert_data.get("label", "Price Alert"),
+            "active": True,
+            "triggered": False,
+            "triggered_at": None,
+            "created_at": datetime.now(timezone.utc)
+        }
+        
+        await db.price_alerts.insert_one(alert_doc)
+        
+        return {"success": True, "id": alert_doc["id"], "alert": alert_doc}
+    except Exception as e:
+        logger.error(f"Error creating price alert: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/price-alerts")
+async def get_price_alerts(pair: Optional[str] = None, active_only: bool = True):
+    """Get all price alerts, optionally filtered by pair"""
+    try:
+        query = {}
+        if pair:
+            query["pair"] = pair
+        if active_only:
+            query["active"] = True
+        
+        alerts = await db.price_alerts.find(query, {"_id": 0}).sort("created_at", -1).to_list(length=100)
+        
+        # Convert datetime to ISO strings
+        for alert in alerts:
+            if isinstance(alert.get("created_at"), datetime):
+                alert["created_at"] = alert["created_at"].isoformat()
+            if isinstance(alert.get("triggered_at"), datetime):
+                alert["triggered_at"] = alert["triggered_at"].isoformat()
+        
+        return {"alerts": alerts, "count": len(alerts)}
+    except Exception as e:
+        logger.error(f"Error fetching price alerts: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/price-alerts/check")
+async def check_price_alerts():
+    """Check all active alerts against current prices and return triggered alerts"""
+    try:
+        # Get live rates
+        rates = await fetch_live_forex_rates()
+        
+        # Get all active alerts
+        active_alerts = await db.price_alerts.find({"active": True, "triggered": False}, {"_id": 0}).to_list(length=100)
+        
+        triggered = []
+        
+        for alert in active_alerts:
+            pair = alert.get("pair")
+            alert_price = alert.get("price")
+            direction = alert.get("direction", "both")
+            current_price = rates.get(pair)
+            
+            if not current_price or not alert_price:
+                continue
+            
+            # Determine pip threshold based on pair
+            pip_threshold = 0.01 if "JPY" in pair else 0.0001
+            if "XAU" in pair:
+                pip_threshold = 1.0
+            
+            threshold = pip_threshold * 5  # Within 5 pips
+            
+            should_trigger = False
+            trigger_direction = None
+            
+            if direction == "above" and current_price >= alert_price:
+                should_trigger = True
+                trigger_direction = "above"
+            elif direction == "below" and current_price <= alert_price:
+                should_trigger = True
+                trigger_direction = "below"
+            elif direction == "both":
+                # Check if price crossed the alert level (within threshold)
+                price_diff = abs(current_price - alert_price)
+                if price_diff <= threshold:
+                    should_trigger = True
+                    trigger_direction = "crossed"
+            
+            if should_trigger:
+                # Update alert as triggered
+                await db.price_alerts.update_one(
+                    {"id": alert.get("id")},
+                    {"$set": {
+                        "triggered": True,
+                        "triggered_at": datetime.now(timezone.utc),
+                        "active": False,
+                        "trigger_price": current_price,
+                        "trigger_direction": trigger_direction
+                    }}
+                )
+                
+                triggered.append({
+                    "id": alert.get("id"),
+                    "pair": pair,
+                    "alert_type": alert.get("alert_type"),
+                    "label": alert.get("label"),
+                    "alert_price": alert_price,
+                    "current_price": current_price,
+                    "direction": trigger_direction,
+                    "triggered_at": datetime.now(timezone.utc).isoformat()
+                })
+        
+        return {
+            "checked": len(active_alerts),
+            "triggered": triggered,
+            "triggered_count": len(triggered)
+        }
+    except Exception as e:
+        logger.error(f"Error checking price alerts: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.delete("/price-alerts/{alert_id}")
+async def delete_price_alert(alert_id: str):
+    """Delete a price alert"""
+    try:
+        result = await db.price_alerts.delete_one({"id": alert_id})
+        if result.deleted_count == 0:
+            raise HTTPException(status_code=404, detail="Alert not found")
+        return {"success": True, "message": "Alert deleted"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error deleting price alert: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.delete("/price-alerts")
+async def clear_all_alerts(pair: Optional[str] = None):
+    """Clear all price alerts, optionally for a specific pair"""
+    try:
+        query = {}
+        if pair:
+            query["pair"] = pair
+        result = await db.price_alerts.delete_many(query)
+        return {"success": True, "deleted": result.deleted_count}
+    except Exception as e:
+        logger.error(f"Error clearing alerts: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 # Include the router
 app.include_router(api_router)
 
