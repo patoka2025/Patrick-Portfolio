@@ -858,6 +858,100 @@ function App() {
   const [analytics, setAnalytics] = useState(null);
   const [showAnalytics, setShowAnalytics] = useState(false);
 
+  // Price Alerts state
+  const [priceAlerts, setPriceAlerts] = useState([]);
+  const [triggeredAlerts, setTriggeredAlerts] = useState([]);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const audioRef = useRef(null);
+
+  // Create audio element for alert sound
+  useEffect(() => {
+    // Create a simple beep sound using Web Audio API
+    const createBeep = () => {
+      try {
+        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        const oscillator = audioContext.createOscillator();
+        const gainNode = audioContext.createGain();
+        
+        oscillator.connect(gainNode);
+        gainNode.connect(audioContext.destination);
+        
+        oscillator.frequency.value = 880; // A5 note
+        oscillator.type = 'sine';
+        gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
+        
+        oscillator.start(audioContext.currentTime);
+        oscillator.stop(audioContext.currentTime + 0.5);
+      } catch (e) {
+        console.log('Audio not supported');
+      }
+    };
+    audioRef.current = createBeep;
+  }, []);
+
+  // Play alert sound
+  const playAlertSound = useCallback(() => {
+    if (soundEnabled && audioRef.current) {
+      audioRef.current();
+    }
+  }, [soundEnabled]);
+
+  // Create a price alert
+  const createPriceAlert = useCallback(async (alertData) => {
+    try {
+      const response = await axios.post(`${API}/price-alerts`, alertData);
+      if (response.data.success) {
+        fetchPriceAlerts();
+      }
+    } catch (error) {
+      console.error("Error creating price alert:", error);
+    }
+  }, []);
+
+  // Fetch price alerts
+  const fetchPriceAlerts = useCallback(async () => {
+    try {
+      const response = await axios.get(`${API}/price-alerts?pair=${selectedPair}`);
+      if (response.data.alerts) {
+        setPriceAlerts(response.data.alerts);
+      }
+    } catch (error) {
+      console.error("Error fetching price alerts:", error);
+    }
+  }, [selectedPair]);
+
+  // Check price alerts
+  const checkPriceAlerts = useCallback(async () => {
+    try {
+      const response = await axios.post(`${API}/price-alerts/check`);
+      if (response.data.triggered && response.data.triggered.length > 0) {
+        // New alerts triggered!
+        setTriggeredAlerts(prev => [...response.data.triggered, ...prev].slice(0, 10));
+        
+        // Play sound for each triggered alert
+        response.data.triggered.forEach(() => {
+          playAlertSound();
+        });
+        
+        // Refresh alerts list
+        fetchPriceAlerts();
+      }
+    } catch (error) {
+      console.error("Error checking price alerts:", error);
+    }
+  }, [playAlertSound, fetchPriceAlerts]);
+
+  // Delete a price alert
+  const deletePriceAlert = useCallback(async (alertId) => {
+    try {
+      await axios.delete(`${API}/price-alerts/${alertId}`);
+      fetchPriceAlerts();
+    } catch (error) {
+      console.error("Error deleting price alert:", error);
+    }
+  }, [fetchPriceAlerts]);
+
   // Fetch signal history
   const fetchSignalHistory = useCallback(async () => {
     try {
