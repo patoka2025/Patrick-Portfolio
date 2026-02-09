@@ -204,13 +204,20 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice, onAler
   useEffect(() => {
     if (!chartContainerRef.current || !volumeContainerRef.current) return;
 
+    setChartLoading(true);
+    setChartError(null);
+
     // Remove old charts
     if (chartRef.current) {
-      chartRef.current.remove();
+      try {
+        chartRef.current.remove();
+      } catch (e) {}
       chartRef.current = null;
     }
     if (volumeChartRef.current) {
-      volumeChartRef.current.remove();
+      try {
+        volumeChartRef.current.remove();
+      } catch (e) {}
       volumeChartRef.current = null;
     }
 
