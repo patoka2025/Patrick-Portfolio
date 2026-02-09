@@ -496,6 +496,45 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice, onAler
     }
   }, [livePrice, data]);
 
+  // Update signal markers on chart
+  useEffect(() => {
+    if (!candlestickSeriesRef.current || !data || data.length === 0 || !showSignalMarkers) return;
+
+    try {
+      // Get the current pair's signal alerts
+      const currentPairSignals = signalAlerts.filter(alert => alert.pair === selectedPair);
+      
+      if (currentPairSignals.length === 0) {
+        // Clear markers if no signals
+        candlestickSeriesRef.current.setMarkers([]);
+        return;
+      }
+
+      // Get the last candle time for placing markers
+      const lastCandle = data[data.length - 1];
+      const lastCandleTime = Math.floor(new Date(lastCandle.time).getTime() / 1000);
+
+      // Create markers for each signal
+      const markers = currentPairSignals.map(alert => {
+        const isBuy = alert.signal?.includes('BUY');
+        const isStrong = alert.signal?.includes('STRONG');
+        
+        return {
+          time: lastCandleTime,
+          position: isBuy ? 'belowBar' : 'aboveBar',
+          color: isBuy ? '#22c55e' : '#ef4444',
+          shape: isBuy ? 'arrowUp' : 'arrowDown',
+          text: `${isStrong ? '⭐ ' : ''}${alert.signal} ${alert.strength}%`,
+          size: isStrong ? 3 : 2,
+        };
+      });
+
+      candlestickSeriesRef.current.setMarkers(markers);
+    } catch (err) {
+      console.error('Error setting signal markers:', err);
+    }
+  }, [signalAlerts, selectedPair, data, showSignalMarkers]);
+
   // Add horizontal support/resistance line with optional alert
   const addHorizontalLine = (price, label, color = '#f59e0b', alertType = 'level') => {
     if (!candlestickSeriesRef.current) return;
