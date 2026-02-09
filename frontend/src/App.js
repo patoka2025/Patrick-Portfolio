@@ -237,6 +237,9 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
           const date = new Date(time * 1000);
           return `${date.getMonth() + 1}/${date.getDate()} ${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`;
         },
+        localization: {
+          dateFormat: 'yyyy-MM-dd',
+        },
       },
     });
 
