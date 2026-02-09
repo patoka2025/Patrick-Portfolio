@@ -590,6 +590,16 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice, onAler
           </Button>
         </div>
         <div className="flex items-center gap-2">
+          {/* Alerts Toggle */}
+          <Button
+            size="sm"
+            className={`px-2 py-1 text-xs ${alertsEnabled ? 'bg-purple-600 hover:bg-purple-500' : 'bg-gray-700 hover:bg-gray-600'}`}
+            onClick={() => setAlertsEnabled(!alertsEnabled)}
+            title={alertsEnabled ? "Alerts Enabled - Click to Disable" : "Alerts Disabled - Click to Enable"}
+            data-testid="toggle-alerts-btn"
+          >
+            {alertsEnabled ? <Bell className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+          </Button>
           {drawnLines.length > 0 && (
             <span className="text-xs text-gray-400">{drawnLines.length} line(s)</span>
           )}
