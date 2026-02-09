@@ -19,7 +19,10 @@ Build a comprehensive forex signal dashboard application with:
 ## What's Been Implemented
 
 ### Core Features (Completed)
-- [x] Professional TradingView-style candlestick chart (lightweight-charts v5)
+- [x] Professional TradingView-style candlestick chart (lightweight-charts v4)
+- [x] Volume indicator histogram (color-coded green/red for buy/sell)
+- [x] Drawing tools: Support lines, Resistance lines, Price levels
+- [x] Active lines panel showing all drawn lines with remove buttons
 - [x] Technical indicators: RSI, MACD, Bollinger Bands, Stochastic
 - [x] Live price integration with multiple free APIs
 - [x] Support for 9 currency pairs including XAU/USD
