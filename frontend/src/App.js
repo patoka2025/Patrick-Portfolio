@@ -1350,8 +1350,46 @@ function App() {
             className="bg-gray-900 rounded-lg p-4 mb-4 border border-gray-800"
             data-testid="main-chart"
           >
-            <CandlestickChart data={candles} bollingerData={indicators?.bollinger} selectedPair={selectedPair} livePrice={liveRate} />
+            <CandlestickChart 
+              data={candles} 
+              bollingerData={indicators?.bollinger} 
+              selectedPair={selectedPair} 
+              livePrice={liveRate}
+              onAlertCreate={createPriceAlert}
+              priceAlerts={priceAlerts}
+            />
           </div>
+
+          {/* Triggered Alerts Notification */}
+          {triggeredAlerts.length > 0 && (
+            <div className="fixed top-4 right-4 z-50 space-y-2 max-w-sm" data-testid="triggered-alerts">
+              {triggeredAlerts.map((alert, idx) => (
+                <div 
+                  key={alert.id || idx}
+                  className="bg-gradient-to-r from-purple-900 to-indigo-900 border-2 border-purple-500 rounded-lg p-4 shadow-2xl animate-pulse"
+                >
+                  <div className="flex items-center gap-2 mb-2">
+                    <BellRing className="w-5 h-5 text-yellow-400 animate-bounce" />
+                    <span className="font-bold text-yellow-400">PRICE ALERT!</span>
+                  </div>
+                  <div className="text-lg font-bold">{alert.pair}</div>
+                  <div className="text-sm text-gray-300">
+                    {alert.label} triggered at {alert.current_price?.toFixed(5)}
+                  </div>
+                  <div className="text-xs text-gray-400 mt-1">
+                    Alert: {alert.alert_price?.toFixed(5)} | Direction: {alert.direction}
+                  </div>
+                  <Button
+                    size="sm"
+                    className="mt-2 w-full bg-gray-700 hover:bg-gray-600 text-xs"
+                    onClick={() => setTriggeredAlerts(prev => prev.filter((_, i) => i !== idx))}
+                  >
+                    Dismiss
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Indicator Tabs */}
           <div className="grid grid-cols-2 gap-4 mb-4">
