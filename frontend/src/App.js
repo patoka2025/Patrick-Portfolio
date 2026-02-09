@@ -197,6 +197,8 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice, onAler
   const [activeTool, setActiveTool] = useState('pointer'); // pointer, trendline, horizontal
   const [drawnLines, setDrawnLines] = useState([]);
   const [alertsEnabled, setAlertsEnabled] = useState(true);
+  const [chartError, setChartError] = useState(null);
+  const [chartLoading, setChartLoading] = useState(true);
 
   // Initialize charts
   useEffect(() => {
