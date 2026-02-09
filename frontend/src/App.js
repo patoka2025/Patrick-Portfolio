@@ -1822,6 +1822,101 @@ function App() {
             </div>
           </div>
 
+          {/* Price Alerts Panel */}
+          <div className="bg-gradient-to-r from-purple-900/50 to-indigo-900/50 rounded-lg p-4 border border-purple-700/50" data-testid="price-alerts-panel">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-lg font-semibold flex items-center gap-2">
+                <Bell className="w-5 h-5 text-purple-400" />
+                Price Alerts
+                {priceAlerts.length > 0 && (
+                  <Badge className="bg-purple-600 text-xs">{priceAlerts.length}</Badge>
+                )}
+              </h3>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className={`px-2 py-1 text-xs ${soundEnabled ? 'text-green-400' : 'text-gray-500'}`}
+                  onClick={() => setSoundEnabled(!soundEnabled)}
+                  title={soundEnabled ? "Sound On" : "Sound Off"}
+                  data-testid="toggle-sound-btn"
+                >
+                  {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                </Button>
+              </div>
+            </div>
+            
+            {priceAlerts.length === 0 ? (
+              <div className="text-center py-4 text-gray-400">
+                <Bell className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                <p className="text-sm">No active price alerts</p>
+                <p className="text-xs mt-1">Draw support/resistance lines to create alerts</p>
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-48 overflow-y-auto">
+                {priceAlerts.map((alert, idx) => {
+                  const currentPrice = alertPrices[alert.pair] || 0;
+                  const distance = currentPrice ? Math.abs(currentPrice - alert.price) : 0;
+                  const decimals = alert.pair?.includes("JPY") || alert.pair?.includes("XAU") ? 2 : 5;
+                  const pipValue = alert.pair?.includes("JPY") ? 0.01 : alert.pair?.includes("XAU") ? 1 : 0.0001;
+                  const distancePips = Math.round(distance / pipValue);
+                  
+                  return (
+                    <div 
+                      key={alert.id || idx}
+                      className={`p-2 rounded-lg border ${
+                        alert.alert_type === 'support' 
+                          ? 'bg-green-900/30 border-green-700/50' 
+                          : alert.alert_type === 'resistance'
+                          ? 'bg-red-900/30 border-red-700/50'
+                          : 'bg-yellow-900/30 border-yellow-700/50'
+                      }`}
+                      data-testid={`price-alert-${idx}`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className={`w-2 h-2 rounded-full ${
+                            alert.alert_type === 'support' ? 'bg-green-500' :
+                            alert.alert_type === 'resistance' ? 'bg-red-500' : 'bg-yellow-500'
+                          }`} />
+                          <span className="font-semibold text-sm">{alert.pair}</span>
+                          <Badge className="text-[10px] bg-gray-700">
+                            {alert.alert_type?.toUpperCase()}
+                          </Badge>
+                        </div>
+                        <button
+                          className="text-gray-400 hover:text-red-400 transition-colors"
+                          onClick={() => deletePriceAlert(alert.id)}
+                          data-testid={`delete-alert-${idx}`}
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between mt-1 text-xs">
+                        <span className="text-gray-400">
+                          Alert @ <span className="text-white font-mono">{alert.price?.toFixed(decimals)}</span>
+                        </span>
+                        <span className={`font-semibold ${distancePips < 10 ? 'text-yellow-400 animate-pulse' : 'text-gray-400'}`}>
+                          {distancePips} pips away
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-gray-500 mt-1">
+                        Direction: {alert.direction} | Current: {currentPrice?.toFixed(decimals) || 'N/A'}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            
+            <div className="mt-3 pt-2 border-t border-gray-700/50 text-xs text-gray-500 flex items-center justify-between">
+              <span>Alerts checked every 5s</span>
+              <span className={soundEnabled ? 'text-green-400' : 'text-gray-500'}>
+                {soundEnabled ? '🔔 Sound ON' : '🔕 Sound OFF'}
+              </span>
+            </div>
+          </div>
+
           {/* Signal History Panel */}
           <div className="bg-gradient-to-r from-gray-900 to-gray-800 rounded-lg p-4 border border-gray-700" data-testid="signal-history-panel">
             <div className="flex items-center justify-between mb-3">
