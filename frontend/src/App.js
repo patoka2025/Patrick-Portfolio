@@ -226,6 +226,14 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
         borderColor: '#374151',
         timeVisible: true,
         secondsVisible: false,
+        tickMarkFormatter: (time) => {
+          const date = new Date(time * 1000);
+          const month = date.getMonth() + 1;
+          const day = date.getDate();
+          const hours = date.getHours().toString().padStart(2, '0');
+          const mins = date.getMinutes().toString().padStart(2, '0');
+          return `${month}/${day} ${hours}:${mins}`;
+        },
       },
     });
 
