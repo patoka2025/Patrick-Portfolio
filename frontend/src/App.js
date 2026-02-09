@@ -304,8 +304,8 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
 
     volumeChartRef.current = volumeChart;
 
-    // Add volume histogram
-    volumeSeriesRef.current = volumeChart.addSeries(HistogramSeries, {
+    // Add volume histogram (v4 API)
+    volumeSeriesRef.current = volumeChart.addHistogramSeries({
       priceFormat: { type: 'volume' },
       priceLineVisible: false,
       lastValueVisible: false,
