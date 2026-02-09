@@ -449,9 +449,23 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice, onAler
         volumeSeriesRef.current.setData(volumeData);
       }
 
-      // Fit content
+      // Fit content with proper scaling
       if (chartRef.current) {
+        // First fit content to time scale
         chartRef.current.timeScale().fitContent();
+        
+        // Then ensure price scale is properly auto-scaled
+        try {
+          const priceScale = chartRef.current.priceScale('right');
+          if (priceScale) {
+            priceScale.applyOptions({
+              autoScale: true,
+              scaleMargins: { top: 0.1, bottom: 0.1 },
+            });
+          }
+        } catch (e) {
+          // Ignore price scale errors
+        }
       }
       if (volumeChartRef.current) {
         volumeChartRef.current.timeScale().fitContent();
