@@ -180,44 +180,182 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
   const bbUpperRef = useRef(null);
   const bbLowerRef = useRef(null);
   const bbMiddleRef = useRef(null);
-  const priceLineRef = useRef(null);
 
+  // Initialize and cleanup chart
   useEffect(() => {
-    if (!chartContainerRef.current || !data || data.length === 0) return;
+    if (!chartContainerRef.current) return;
 
-    // Create chart if it doesn't exist
-    if (!chartRef.current) {
-      chartRef.current = createChart(chartContainerRef.current, {
-        width: chartContainerRef.current.clientWidth,
-        height: 400,
-        layout: {
-          background: { type: 'solid', color: 'transparent' },
-          textColor: '#9ca3af',
+    // Remove old chart if exists
+    if (chartRef.current) {
+      chartRef.current.remove();
+      chartRef.current = null;
+    }
+
+    // Create new chart
+    const chart = createChart(chartContainerRef.current, {
+      width: chartContainerRef.current.clientWidth,
+      height: 400,
+      layout: {
+        background: { type: 'solid', color: 'transparent' },
+        textColor: '#9ca3af',
+      },
+      grid: {
+        vertLines: { color: '#374151', style: 1 },
+        horzLines: { color: '#374151', style: 1 },
+      },
+      crosshair: {
+        mode: 1,
+        vertLine: {
+          color: '#6b7280',
+          width: 1,
+          style: 2,
+          labelBackgroundColor: '#374151',
         },
-        grid: {
-          vertLines: { color: '#374151', style: 1 },
-          horzLines: { color: '#374151', style: 1 },
+        horzLine: {
+          color: '#6b7280',
+          width: 1,
+          style: 2,
+          labelBackgroundColor: '#374151',
         },
-        crosshair: {
-          mode: 1,
-          vertLine: {
-            color: '#6b7280',
-            width: 1,
-            style: 2,
-            labelBackgroundColor: '#374151',
-          },
-          horzLine: {
-            color: '#6b7280',
-            width: 1,
-            style: 2,
-            labelBackgroundColor: '#374151',
-          },
-        },
-        rightPriceScale: {
-          borderColor: '#374151',
-          scaleMargins: {
-            top: 0.1,
-            bottom: 0.1,
+      },
+      rightPriceScale: {
+        borderColor: '#374151',
+        scaleMargins: { top: 0.1, bottom: 0.1 },
+      },
+      timeScale: {
+        borderColor: '#374151',
+        timeVisible: true,
+        secondsVisible: false,
+      },
+    });
+
+    chartRef.current = chart;
+
+    // Add candlestick series
+    candlestickSeriesRef.current = chart.addCandlestickSeries({
+      upColor: '#22c55e',
+      downColor: '#ef4444',
+      borderUpColor: '#22c55e',
+      borderDownColor: '#ef4444',
+      wickUpColor: '#22c55e',
+      wickDownColor: '#ef4444',
+    });
+
+    // Add Bollinger Bands
+    bbUpperRef.current = chart.addLineSeries({
+      color: '#8b5cf6',
+      lineWidth: 1,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
+
+    bbLowerRef.current = chart.addLineSeries({
+      color: '#8b5cf6',
+      lineWidth: 1,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
+
+    bbMiddleRef.current = chart.addLineSeries({
+      color: '#a78bfa',
+      lineWidth: 1,
+      lineStyle: 2,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
+
+    // Handle resize
+    const handleResize = () => {
+      if (chart && chartContainerRef.current) {
+        chart.applyOptions({ width: chartContainerRef.current.clientWidth });
+      }
+    };
+    window.addEventListener('resize', handleResize);
+
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      if (chartRef.current) {
+        chartRef.current.remove();
+        chartRef.current = null;
+      }
+    };
+  }, [selectedPair]); // Recreate chart when pair changes
+
+  // Update data
+  useEffect(() => {
+    if (!candlestickSeriesRef.current || !data || data.length === 0) return;
+
+    try {
+      // Convert to lightweight-charts format
+      const candleData = data.map(candle => ({
+        time: Math.floor(new Date(candle.time).getTime() / 1000),
+        open: candle.open,
+        high: candle.high,
+        low: candle.low,
+        close: candle.close,
+      }));
+
+      candlestickSeriesRef.current.setData(candleData);
+
+      // Update Bollinger Bands
+      if (bollingerData && bollingerData.length > 0 && bbUpperRef.current) {
+        const bbUpper = bollingerData.map((bb, i) => ({
+          time: Math.floor(new Date(data[i]?.time || Date.now()).getTime() / 1000),
+          value: bb.upper,
+        })).filter(d => d.value);
+
+        const bbLower = bollingerData.map((bb, i) => ({
+          time: Math.floor(new Date(data[i]?.time || Date.now()).getTime() / 1000),
+          value: bb.lower,
+        })).filter(d => d.value);
+
+        const bbMiddle = bollingerData.map((bb, i) => ({
+          time: Math.floor(new Date(data[i]?.time || Date.now()).getTime() / 1000),
+          value: bb.middle,
+        })).filter(d => d.value);
+
+        bbUpperRef.current.setData(bbUpper);
+        bbLowerRef.current.setData(bbLower);
+        bbMiddleRef.current.setData(bbMiddle);
+      }
+
+      // Fit content
+      if (chartRef.current) {
+        chartRef.current.timeScale().fitContent();
+      }
+    } catch (err) {
+      console.error('Chart data error:', err);
+    }
+  }, [data, bollingerData]);
+
+  // Update live price
+  useEffect(() => {
+    if (!candlestickSeriesRef.current || !data || data.length === 0 || !livePrice) return;
+
+    try {
+      const lastCandle = data[data.length - 1];
+      if (lastCandle) {
+        candlestickSeriesRef.current.update({
+          time: Math.floor(new Date(lastCandle.time).getTime() / 1000),
+          open: lastCandle.open,
+          high: Math.max(lastCandle.high, livePrice),
+          low: Math.min(lastCandle.low, livePrice),
+          close: livePrice,
+        });
+      }
+    } catch (err) {
+      // Ignore update errors
+    }
+  }, [livePrice, data]);
+
+  return (
+    <div 
+      ref={chartContainerRef} 
+      className="w-full h-[400px]" 
+      data-testid="candlestick-chart"
+    />
+  );
+};
           },
         },
         timeScale: {
