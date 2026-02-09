@@ -245,8 +245,8 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
 
     chartRef.current = chart;
 
-    // Add candlestick series
-    candlestickSeriesRef.current = chart.addSeries(CandlestickSeries, {
+    // Add candlestick series (v4 API)
+    candlestickSeriesRef.current = chart.addCandlestickSeries({
       upColor: '#22c55e',
       downColor: '#ef4444',
       borderUpColor: '#22c55e',
@@ -255,22 +255,22 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
       wickDownColor: '#ef4444',
     });
 
-    // Add Bollinger Bands
-    bbUpperRef.current = chart.addSeries(LineSeries, {
+    // Add Bollinger Bands (v4 API)
+    bbUpperRef.current = chart.addLineSeries({
       color: '#8b5cf6',
       lineWidth: 1,
       priceLineVisible: false,
       lastValueVisible: false,
     });
 
-    bbLowerRef.current = chart.addSeries(LineSeries, {
+    bbLowerRef.current = chart.addLineSeries({
       color: '#8b5cf6',
       lineWidth: 1,
       priceLineVisible: false,
       lastValueVisible: false,
     });
 
-    bbMiddleRef.current = chart.addSeries(LineSeries, {
+    bbMiddleRef.current = chart.addLineSeries({
       color: '#a78bfa',
       lineWidth: 1,
       lineStyle: 2,
