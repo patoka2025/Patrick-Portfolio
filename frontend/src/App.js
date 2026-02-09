@@ -556,8 +556,37 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice, onAler
     setDrawnLines([...drawnLinesRef.current]);
   };
 
+  // Show error state
+  if (chartError) {
+    return (
+      <div className="space-y-2" data-testid="enhanced-chart">
+        <div className="bg-red-900/30 border border-red-700 rounded-lg p-8 text-center">
+          <AlertTriangle className="w-12 h-12 mx-auto mb-4 text-red-500" />
+          <h3 className="text-lg font-semibold text-red-400 mb-2">Chart Error</h3>
+          <p className="text-gray-400 text-sm">{chartError}</p>
+          <Button 
+            className="mt-4 bg-red-700 hover:bg-red-600"
+            onClick={() => window.location.reload()}
+          >
+            Refresh Page
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-2" data-testid="enhanced-chart">
+      {/* Loading indicator */}
+      {chartLoading && (
+        <div className="absolute inset-0 bg-gray-900/80 flex items-center justify-center z-10 rounded-lg">
+          <div className="text-center">
+            <Activity className="w-8 h-8 animate-spin mx-auto mb-2 text-blue-500" />
+            <p className="text-sm text-gray-400">Loading chart...</p>
+          </div>
+        </div>
+      )}
+      
       {/* Drawing Tools Toolbar */}
       <div className="flex items-center justify-between bg-gray-800/50 rounded-lg p-2">
         <div className="flex items-center gap-1">
