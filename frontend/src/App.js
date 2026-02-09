@@ -1173,6 +1173,27 @@ function App() {
     }
   }, [showAnalytics, fetchAnalytics]);
 
+  // Fetch price alerts on pair change
+  useEffect(() => {
+    fetchPriceAlerts();
+  }, [fetchPriceAlerts]);
+
+  // Check price alerts every 5 seconds
+  useEffect(() => {
+    const alertCheckInterval = setInterval(checkPriceAlerts, 5000);
+    return () => clearInterval(alertCheckInterval);
+  }, [checkPriceAlerts]);
+
+  // Clear triggered alerts after 30 seconds
+  useEffect(() => {
+    if (triggeredAlerts.length > 0) {
+      const timeout = setTimeout(() => {
+        setTriggeredAlerts([]);
+      }, 30000);
+      return () => clearTimeout(timeout);
+    }
+  }, [triggeredAlerts]);
+
   const createSignal = async () => {
     try {
       await axios.post(`${API}/signals`, {
