@@ -359,15 +359,20 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
     if (!candlestickSeriesRef.current || !data || data.length === 0) return;
 
     try {
-      const candleData = data.map(candle => ({
-        time: Math.floor(new Date(candle.time).getTime() / 1000),
-        open: candle.open,
-        high: candle.high,
-        low: candle.low,
-        close: candle.close,
-      }));
+      // Filter out invalid candles and convert to lightweight-charts format
+      const candleData = data
+        .filter(candle => candle.time && candle.open != null && candle.high != null && candle.low != null && candle.close != null)
+        .map(candle => ({
+          time: Math.floor(new Date(candle.time).getTime() / 1000),
+          open: Number(candle.open),
+          high: Number(candle.high),
+          low: Number(candle.low),
+          close: Number(candle.close),
+        }));
 
-      candlestickSeriesRef.current.setData(candleData);
+      if (candleData.length > 0) {
+        candlestickSeriesRef.current.setData(candleData);
+      }
 
       // Update Bollinger Bands
       if (bollingerData && bollingerData.length > 0 && bbUpperRef.current) {
