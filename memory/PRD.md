@@ -8,6 +8,7 @@ Build a comprehensive forex signal dashboard application with:
 - Automated Signal Alerts system for high-probability BUY/SELL opportunities
 - Precise signal filtering with confidence levels and reasoning
 - Signal history tracking to monitor win/loss outcomes
+- Performance analytics with win rate trends and optimal trading insights
 
 ## Tech Stack
 - **Frontend**: React + Recharts + TailwindCSS + Shadcn/UI
@@ -56,6 +57,25 @@ Build a comprehensive forex signal dashboard application with:
   - "Check Signal Outcomes" button
   - Auto-check every 30 seconds
 
+### Performance Analytics (Completed - Feb 2025)
+- [x] Backend endpoint `/api/signal-history/analytics` providing:
+  - Win rate trends over time (daily/cumulative)
+  - Performance breakdown by currency pair
+  - Performance by hour (optimal trading hours)
+  - Performance by day of week
+  - Performance by confidence level (HIGH vs GOOD)
+  - Performance by signal type (BUY/SELL/STRONG)
+  - Best/worst trades identification
+- [x] Frontend Performance Analytics panel with:
+  - Overall Performance stats (Win Rate, Total Pips, Trades)
+  - Best/Worst Trade cards with pips display
+  - 🏆 Best Performing Pairs ranking (medals)
+  - ⏰ Optimal Trading Hours (UTC) display
+  - 📅 Performance by Day grid
+  - 📊 Confidence Level Analysis comparison
+  - 📈 Win Rate Trend line chart
+  - Refresh Analytics button
+
 ## API Endpoints
 - `GET /api/` - Health check
 - `GET /api/pairs` - Available currency pairs
@@ -69,6 +89,7 @@ Build a comprehensive forex signal dashboard application with:
 - `GET /api/signal-history` - Get tracked signals
 - `GET /api/signal-history/stats` - Get statistics
 - `POST /api/signal-history/check-outcomes` - Update signal outcomes
+- `GET /api/signal-history/analytics` - Get comprehensive performance analytics
 
 ## Database Schema
 ```
@@ -110,6 +131,7 @@ signal_history collection: {
 - [ ] Customizable indicator settings
 - [ ] Premium high-frequency data API integration
 - [ ] Email/push notifications for new signals
+- [ ] Export analytics to PDF/CSV
 
 ## Key Files
 - `/app/backend/server.py` - All backend logic
@@ -120,3 +142,4 @@ signal_history collection: {
 - Live prices use free APIs (ExchangeRate-API, metals.live) - not exchange-grade tick data
 - Signal outcomes are checked automatically every 30 seconds
 - Signals expire after 24 hours if not closed
+- Analytics require at least 1 closed signal to display data
