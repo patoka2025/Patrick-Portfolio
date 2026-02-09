@@ -244,17 +244,24 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice, onAler
         },
         rightPriceScale: {
           borderColor: '#374151',
-          scaleMargins: { top: 0.05, bottom: 0.1 },
+          autoScale: true,
+          scaleMargins: { top: 0.1, bottom: 0.1 },
+          entireTextOnly: false,
         },
         timeScale: {
           borderColor: '#374151',
-          timeVisible: false,
+          timeVisible: true,
           secondsVisible: false,
+          rightOffset: 5,
+          barSpacing: 10,
+          minBarSpacing: 5,
         },
         localization: {
           locale: 'en-US',
           dateFormat: 'yyyy-MM-dd',
         },
+        handleScroll: true,
+        handleScale: true,
       });
     } catch (err) {
       console.error('Error creating main chart:', err);
