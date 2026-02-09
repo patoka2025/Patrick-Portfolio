@@ -175,29 +175,43 @@ const Candlestick = (props) => {
   );
 };
 
-// TradingView-style Candlestick Chart using lightweight-charts
+// TradingView-style Candlestick Chart with Volume and Drawing Tools
 const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
   const chartContainerRef = useRef(null);
+  const volumeContainerRef = useRef(null);
   const chartRef = useRef(null);
+  const volumeChartRef = useRef(null);
   const candlestickSeriesRef = useRef(null);
+  const volumeSeriesRef = useRef(null);
   const bbUpperRef = useRef(null);
   const bbLowerRef = useRef(null);
   const bbMiddleRef = useRef(null);
+  const drawnLinesRef = useRef([]);
+  
+  // Drawing tools state
+  const [activeTool, setActiveTool] = useState('pointer'); // pointer, trendline, horizontal
+  const [drawnLines, setDrawnLines] = useState([]);
+  const [isDrawing, setIsDrawing] = useState(false);
+  const [startPoint, setStartPoint] = useState(null);
 
-  // Initialize and cleanup chart
+  // Initialize charts
   useEffect(() => {
-    if (!chartContainerRef.current) return;
+    if (!chartContainerRef.current || !volumeContainerRef.current) return;
 
-    // Remove old chart if exists
+    // Remove old charts
     if (chartRef.current) {
       chartRef.current.remove();
       chartRef.current = null;
     }
+    if (volumeChartRef.current) {
+      volumeChartRef.current.remove();
+      volumeChartRef.current = null;
+    }
 
-    // Create new chart
+    // Create main chart
     const chart = createChart(chartContainerRef.current, {
       width: chartContainerRef.current.clientWidth,
-      height: 400,
+      height: 350,
       layout: {
         background: { type: 'solid', color: 'transparent' },
         textColor: '#9ca3af',
@@ -208,22 +222,12 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
       },
       crosshair: {
         mode: 1,
-        vertLine: {
-          color: '#6b7280',
-          width: 1,
-          style: 2,
-          labelBackgroundColor: '#374151',
-        },
-        horzLine: {
-          color: '#6b7280',
-          width: 1,
-          style: 2,
-          labelBackgroundColor: '#374151',
-        },
+        vertLine: { color: '#6b7280', width: 1, style: 2, labelBackgroundColor: '#374151' },
+        horzLine: { color: '#6b7280', width: 1, style: 2, labelBackgroundColor: '#374151' },
       },
       rightPriceScale: {
         borderColor: '#374151',
-        scaleMargins: { top: 0.1, bottom: 0.1 },
+        scaleMargins: { top: 0.05, bottom: 0.1 },
       },
       timeScale: {
         borderColor: '#374151',
@@ -231,18 +235,14 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
         secondsVisible: false,
         tickMarkFormatter: (time) => {
           const date = new Date(time * 1000);
-          const month = date.getMonth() + 1;
-          const day = date.getDate();
-          const hours = date.getHours().toString().padStart(2, '0');
-          const mins = date.getMinutes().toString().padStart(2, '0');
-          return `${month}/${day} ${hours}:${mins}`;
+          return `${date.getMonth() + 1}/${date.getDate()} ${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`;
         },
       },
     });
 
     chartRef.current = chart;
 
-    // Add candlestick series (v5 API)
+    // Add candlestick series
     candlestickSeriesRef.current = chart.addSeries(CandlestickSeries, {
       upColor: '#22c55e',
       downColor: '#ef4444',
@@ -252,7 +252,7 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
       wickDownColor: '#ef4444',
     });
 
-    // Add Bollinger Bands (v5 API)
+    // Add Bollinger Bands
     bbUpperRef.current = chart.addSeries(LineSeries, {
       color: '#8b5cf6',
       lineWidth: 1,
@@ -275,13 +275,58 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
       lastValueVisible: false,
     });
 
+    // Create volume chart
+    const volumeChart = createChart(volumeContainerRef.current, {
+      width: volumeContainerRef.current.clientWidth,
+      height: 80,
+      layout: {
+        background: { type: 'solid', color: 'transparent' },
+        textColor: '#9ca3af',
+      },
+      grid: {
+        vertLines: { color: '#374151', style: 1 },
+        horzLines: { visible: false },
+      },
+      rightPriceScale: {
+        borderColor: '#374151',
+        scaleMargins: { top: 0.1, bottom: 0 },
+      },
+      timeScale: {
+        visible: false,
+      },
+      crosshair: {
+        mode: 0,
+      },
+    });
+
+    volumeChartRef.current = volumeChart;
+
+    // Add volume histogram
+    volumeSeriesRef.current = volumeChart.addSeries(HistogramSeries, {
+      priceFormat: { type: 'volume' },
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
+
+    // Sync time scales
+    chart.timeScale().subscribeVisibleTimeRangeChange(() => {
+      if (volumeChart) {
+        volumeChart.timeScale().setVisibleRange(chart.timeScale().getVisibleRange());
+      }
+    });
+
     // Handle resize
     const handleResize = () => {
-      if (chart && chartContainerRef.current) {
+      if (chartContainerRef.current) {
         chart.applyOptions({ width: chartContainerRef.current.clientWidth });
+        volumeChart.applyOptions({ width: chartContainerRef.current.clientWidth });
       }
     };
     window.addEventListener('resize', handleResize);
+
+    // Clear drawn lines on pair change
+    drawnLinesRef.current = [];
+    setDrawnLines([]);
 
     return () => {
       window.removeEventListener('resize', handleResize);
@@ -289,15 +334,18 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
         chartRef.current.remove();
         chartRef.current = null;
       }
+      if (volumeChartRef.current) {
+        volumeChartRef.current.remove();
+        volumeChartRef.current = null;
+      }
     };
-  }, [selectedPair]); // Recreate chart when pair changes
+  }, [selectedPair]);
 
   // Update data
   useEffect(() => {
     if (!candlestickSeriesRef.current || !data || data.length === 0) return;
 
     try {
-      // Convert to lightweight-charts format
       const candleData = data.map(candle => ({
         time: Math.floor(new Date(candle.time).getTime() / 1000),
         open: candle.open,
@@ -330,9 +378,30 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
         bbMiddleRef.current.setData(bbMiddle);
       }
 
+      // Update volume data - generate synthetic volume based on price movement
+      if (volumeSeriesRef.current) {
+        const volumeData = data.map((candle, i) => {
+          const prevCandle = data[i - 1];
+          const priceChange = prevCandle ? Math.abs(candle.close - prevCandle.close) : 0;
+          const baseVolume = 1000000;
+          const volume = baseVolume + (priceChange * 10000000);
+          const isUp = candle.close >= candle.open;
+          
+          return {
+            time: Math.floor(new Date(candle.time).getTime() / 1000),
+            value: volume,
+            color: isUp ? 'rgba(34, 197, 94, 0.6)' : 'rgba(239, 68, 68, 0.6)',
+          };
+        });
+        volumeSeriesRef.current.setData(volumeData);
+      }
+
       // Fit content
       if (chartRef.current) {
         chartRef.current.timeScale().fitContent();
+      }
+      if (volumeChartRef.current) {
+        volumeChartRef.current.timeScale().fitContent();
       }
     } catch (err) {
       console.error('Chart data error:', err);
@@ -355,16 +424,200 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
         });
       }
     } catch (err) {
-      // Ignore update errors
+      // Ignore
     }
   }, [livePrice, data]);
 
+  // Add horizontal support/resistance line
+  const addHorizontalLine = (price, label, color = '#f59e0b') => {
+    if (!candlestickSeriesRef.current) return;
+    
+    const line = candlestickSeriesRef.current.createPriceLine({
+      price: price,
+      color: color,
+      lineWidth: 2,
+      lineStyle: 0,
+      axisLabelVisible: true,
+      title: label,
+    });
+    
+    drawnLinesRef.current.push({ type: 'horizontal', line, price, label, color });
+    setDrawnLines([...drawnLinesRef.current]);
+  };
+
+  // Add support line at recent low
+  const addSupportLine = () => {
+    if (!data || data.length === 0) return;
+    const recentLow = Math.min(...data.slice(-20).map(d => d.low));
+    addHorizontalLine(recentLow, 'Support', '#22c55e');
+  };
+
+  // Add resistance line at recent high
+  const addResistanceLine = () => {
+    if (!data || data.length === 0) return;
+    const recentHigh = Math.max(...data.slice(-20).map(d => d.high));
+    addHorizontalLine(recentHigh, 'Resistance', '#ef4444');
+  };
+
+  // Add custom horizontal line
+  const addCustomLine = () => {
+    if (!data || data.length === 0) return;
+    const currentPrice = data[data.length - 1]?.close;
+    if (currentPrice) {
+      addHorizontalLine(currentPrice, 'Level', '#f59e0b');
+    }
+  };
+
+  // Clear all drawn lines
+  const clearAllLines = () => {
+    drawnLinesRef.current.forEach(item => {
+      if (item.type === 'horizontal' && candlestickSeriesRef.current) {
+        try {
+          candlestickSeriesRef.current.removePriceLine(item.line);
+        } catch (e) {
+          // Ignore removal errors
+        }
+      }
+    });
+    drawnLinesRef.current = [];
+    setDrawnLines([]);
+  };
+
+  // Remove specific line
+  const removeLine = (index) => {
+    const item = drawnLinesRef.current[index];
+    if (item && item.type === 'horizontal' && candlestickSeriesRef.current) {
+      try {
+        candlestickSeriesRef.current.removePriceLine(item.line);
+      } catch (e) {
+        // Ignore
+      }
+    }
+    drawnLinesRef.current.splice(index, 1);
+    setDrawnLines([...drawnLinesRef.current]);
+  };
+
   return (
-    <div 
-      ref={chartContainerRef} 
-      className="w-full h-[400px]" 
-      data-testid="candlestick-chart"
-    />
+    <div className="space-y-2" data-testid="enhanced-chart">
+      {/* Drawing Tools Toolbar */}
+      <div className="flex items-center justify-between bg-gray-800/50 rounded-lg p-2">
+        <div className="flex items-center gap-1">
+          <span className="text-xs text-gray-400 mr-2">Drawing Tools:</span>
+          <Button
+            size="sm"
+            className={`px-2 py-1 text-xs ${activeTool === 'pointer' ? 'bg-blue-600' : 'bg-gray-700'}`}
+            onClick={() => setActiveTool('pointer')}
+            title="Pointer"
+            data-testid="tool-pointer"
+          >
+            <MousePointer className="w-4 h-4" />
+          </Button>
+          <Button
+            size="sm"
+            className="px-2 py-1 text-xs bg-green-700 hover:bg-green-600"
+            onClick={addSupportLine}
+            title="Add Support Line"
+            data-testid="add-support-btn"
+          >
+            <ArrowUpDown className="w-4 h-4 mr-1" />
+            Support
+          </Button>
+          <Button
+            size="sm"
+            className="px-2 py-1 text-xs bg-red-700 hover:bg-red-600"
+            onClick={addResistanceLine}
+            title="Add Resistance Line"
+            data-testid="add-resistance-btn"
+          >
+            <ArrowUpDown className="w-4 h-4 mr-1" />
+            Resistance
+          </Button>
+          <Button
+            size="sm"
+            className="px-2 py-1 text-xs bg-yellow-700 hover:bg-yellow-600"
+            onClick={addCustomLine}
+            title="Add Price Level"
+            data-testid="add-level-btn"
+          >
+            <PenLine className="w-4 h-4 mr-1" />
+            Level
+          </Button>
+        </div>
+        <div className="flex items-center gap-2">
+          {drawnLines.length > 0 && (
+            <span className="text-xs text-gray-400">{drawnLines.length} line(s)</span>
+          )}
+          <Button
+            size="sm"
+            className="px-2 py-1 text-xs bg-gray-700 hover:bg-gray-600"
+            onClick={clearAllLines}
+            title="Clear All Lines"
+            data-testid="clear-lines-btn"
+          >
+            <Trash2 className="w-4 h-4 mr-1" />
+            Clear
+          </Button>
+        </div>
+      </div>
+
+      {/* Main Candlestick Chart */}
+      <div 
+        ref={chartContainerRef} 
+        className="w-full h-[350px] rounded-lg overflow-hidden" 
+        data-testid="candlestick-chart"
+      />
+      
+      {/* Volume Chart */}
+      <div className="bg-gray-800/30 rounded-lg p-1">
+        <div className="flex items-center justify-between px-2 py-1">
+          <span className="text-[10px] text-gray-500 uppercase tracking-wider">Volume</span>
+          <div className="flex items-center gap-2 text-[10px]">
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 bg-green-500/60 rounded"></span>
+              <span className="text-gray-400">Buy</span>
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 bg-red-500/60 rounded"></span>
+              <span className="text-gray-400">Sell</span>
+            </span>
+          </div>
+        </div>
+        <div 
+          ref={volumeContainerRef} 
+          className="w-full h-[80px]" 
+          data-testid="volume-chart"
+        />
+      </div>
+
+      {/* Drawn Lines List */}
+      {drawnLines.length > 0 && (
+        <div className="bg-gray-800/30 rounded-lg p-2">
+          <div className="text-[10px] text-gray-400 uppercase tracking-wider mb-2">Active Lines</div>
+          <div className="flex flex-wrap gap-2">
+            {drawnLines.map((item, idx) => (
+              <div 
+                key={idx} 
+                className="flex items-center gap-2 bg-gray-700/50 rounded px-2 py-1"
+                data-testid={`drawn-line-${idx}`}
+              >
+                <span 
+                  className="w-3 h-0.5 rounded" 
+                  style={{ backgroundColor: item.color }}
+                />
+                <span className="text-xs">{item.label}</span>
+                <span className="text-xs text-gray-400">@ {item.price?.toFixed(5)}</span>
+                <button 
+                  className="text-gray-400 hover:text-red-400 transition-colors"
+                  onClick={() => removeLine(idx)}
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 };
 
