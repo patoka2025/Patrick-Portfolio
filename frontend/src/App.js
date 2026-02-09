@@ -41,6 +41,10 @@ import {
   MousePointer,
   PenLine,
   ArrowUpDown,
+  Bell,
+  BellRing,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
