@@ -19,11 +19,11 @@ Build a comprehensive forex signal dashboard application with:
 ## What's Been Implemented
 
 ### Core Features (Completed)
-- [x] Custom candlestick chart using Recharts
+- [x] Professional TradingView-style candlestick chart (lightweight-charts v5)
 - [x] Technical indicators: RSI, MACD, Bollinger Bands, Stochastic
 - [x] Live price integration with multiple free APIs
 - [x] Support for 9 currency pairs including XAU/USD
-- [x] Dynamic current candle updates
+- [x] Dynamic current candle updates with live price
 - [x] Manual signal creation functionality
 
 ### Automated Signal Alerts (Completed - Feb 2025)
