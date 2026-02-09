@@ -651,6 +651,27 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice, onAler
             <PenLine className="w-4 h-4 mr-1" />
             Level
           </Button>
+          {/* Reset Zoom Button */}
+          <Button
+            size="sm"
+            className="px-2 py-1 text-xs bg-blue-700 hover:bg-blue-600"
+            onClick={() => {
+              if (chartRef.current) {
+                chartRef.current.timeScale().fitContent();
+                try {
+                  const priceScale = chartRef.current.priceScale('right');
+                  if (priceScale) {
+                    priceScale.applyOptions({ autoScale: true });
+                  }
+                } catch (e) {}
+              }
+            }}
+            title="Reset Zoom / Fit Content"
+            data-testid="reset-zoom-btn"
+          >
+            <Activity className="w-4 h-4 mr-1" />
+            Reset
+          </Button>
         </div>
         <div className="flex items-center gap-2">
           {/* Alerts Toggle */}
