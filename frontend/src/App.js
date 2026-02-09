@@ -212,23 +212,10 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice, onAler
       volumeChartRef.current = null;
     }
 
-    // Patch Date.prototype.toLocaleString to handle invalid locales
-    const originalToLocaleString = Date.prototype.toLocaleString;
-    Date.prototype.toLocaleString = function(locale, options) {
-      try {
-        // If locale contains @posix, strip it
-        if (typeof locale === 'string' && locale.includes('@')) {
-          locale = locale.split('@')[0];
-        }
-        return originalToLocaleString.call(this, locale || 'en-US', options);
-      } catch (e) {
-        // Fallback to simple format
-        return this.toISOString();
-      }
-    };
-
     // Create main chart with custom localization to avoid locale issues
-    const chart = createChart(chartContainerRef.current, {
+    let chart;
+    try {
+      chart = createChart(chartContainerRef.current, {
       width: chartContainerRef.current.clientWidth,
       height: 350,
       layout: {
