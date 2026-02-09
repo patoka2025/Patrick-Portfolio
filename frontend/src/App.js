@@ -321,12 +321,21 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
       lastValueVisible: false,
     });
 
-    // Sync time scales
-    chart.timeScale().subscribeVisibleTimeRangeChange(() => {
-      if (volumeChart) {
-        volumeChart.timeScale().setVisibleRange(chart.timeScale().getVisibleRange());
-      }
-    });
+    // Sync time scales - wrapped in try-catch to handle errors gracefully
+    try {
+      chart.timeScale().subscribeVisibleTimeRangeChange(() => {
+        try {
+          const range = chart.timeScale().getVisibleRange();
+          if (range && volumeChart) {
+            volumeChart.timeScale().setVisibleRange(range);
+          }
+        } catch (e) {
+          // Ignore sync errors
+        }
+      });
+    } catch (e) {
+      // Ignore subscription errors
+    }
 
     // Handle resize
     const handleResize = () => {
