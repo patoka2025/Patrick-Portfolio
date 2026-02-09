@@ -179,8 +179,8 @@ const Candlestick = (props) => {
   );
 };
 
-// TradingView-style Candlestick Chart with Volume and Drawing Tools
-const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
+// TradingView-style Candlestick Chart with Volume, Drawing Tools, and Price Alerts
+const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice, onAlertCreate, priceAlerts = [], onAlertTriggered }) => {
   const chartContainerRef = useRef(null);
   const volumeContainerRef = useRef(null);
   const chartRef = useRef(null);
@@ -191,10 +191,12 @@ const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
   const bbLowerRef = useRef(null);
   const bbMiddleRef = useRef(null);
   const drawnLinesRef = useRef([]);
+  const alertLinesRef = useRef({});
   
   // Drawing tools state
   const [activeTool, setActiveTool] = useState('pointer'); // pointer, trendline, horizontal
   const [drawnLines, setDrawnLines] = useState([]);
+  const [alertsEnabled, setAlertsEnabled] = useState(true);
 
   // Initialize charts
   useEffect(() => {
