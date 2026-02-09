@@ -172,144 +172,208 @@ const Candlestick = (props) => {
   );
 };
 
-// Candlestick Chart Component using Recharts
-const CandlestickChart = ({ data, bollingerData, selectedPair }) => {
-  if (!data || data.length === 0) return null;
+// TradingView-style Candlestick Chart using lightweight-charts
+const CandlestickChart = ({ data, bollingerData, selectedPair, livePrice }) => {
+  const chartContainerRef = useRef(null);
+  const chartRef = useRef(null);
+  const candlestickSeriesRef = useRef(null);
+  const bbUpperRef = useRef(null);
+  const bbLowerRef = useRef(null);
+  const bbMiddleRef = useRef(null);
+  const priceLineRef = useRef(null);
 
-  // Use only the last 50 candles for better visibility
-  const displayData = data.slice(-50);
-  const displayBollinger = bollingerData?.slice(-50);
+  useEffect(() => {
+    if (!chartContainerRef.current || !data || data.length === 0) return;
 
-  const chartData = displayData.map((candle, index) => {
-    const bb = displayBollinger?.[index] || {};
-    return {
-      index,
-      time: new Date(candle.time).toLocaleTimeString("en-US", {
-        month: "numeric",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
+    // Create chart if it doesn't exist
+    if (!chartRef.current) {
+      chartRef.current = createChart(chartContainerRef.current, {
+        width: chartContainerRef.current.clientWidth,
+        height: 400,
+        layout: {
+          background: { type: 'solid', color: 'transparent' },
+          textColor: '#9ca3af',
+        },
+        grid: {
+          vertLines: { color: '#374151', style: 1 },
+          horzLines: { color: '#374151', style: 1 },
+        },
+        crosshair: {
+          mode: 1,
+          vertLine: {
+            color: '#6b7280',
+            width: 1,
+            style: 2,
+            labelBackgroundColor: '#374151',
+          },
+          horzLine: {
+            color: '#6b7280',
+            width: 1,
+            style: 2,
+            labelBackgroundColor: '#374151',
+          },
+        },
+        rightPriceScale: {
+          borderColor: '#374151',
+          scaleMargins: {
+            top: 0.1,
+            bottom: 0.1,
+          },
+        },
+        timeScale: {
+          borderColor: '#374151',
+          timeVisible: true,
+          secondsVisible: false,
+        },
+      });
+
+      // Add candlestick series
+      candlestickSeriesRef.current = chartRef.current.addCandlestickSeries({
+        upColor: '#22c55e',
+        downColor: '#ef4444',
+        borderUpColor: '#22c55e',
+        borderDownColor: '#ef4444',
+        wickUpColor: '#22c55e',
+        wickDownColor: '#ef4444',
+      });
+
+      // Add Bollinger Bands lines
+      bbUpperRef.current = chartRef.current.addLineSeries({
+        color: '#8b5cf6',
+        lineWidth: 1,
+        lineStyle: 0,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+
+      bbLowerRef.current = chartRef.current.addLineSeries({
+        color: '#8b5cf6',
+        lineWidth: 1,
+        lineStyle: 0,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+
+      bbMiddleRef.current = chartRef.current.addLineSeries({
+        color: '#a78bfa',
+        lineWidth: 1,
+        lineStyle: 2,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+
+      // Handle resize
+      const handleResize = () => {
+        if (chartRef.current && chartContainerRef.current) {
+          chartRef.current.applyOptions({ 
+            width: chartContainerRef.current.clientWidth 
+          });
+        }
+      };
+
+      window.addEventListener('resize', handleResize);
+      
+      return () => {
+        window.removeEventListener('resize', handleResize);
+      };
+    }
+  }, []);
+
+  // Update chart data
+  useEffect(() => {
+    if (!candlestickSeriesRef.current || !data || data.length === 0) return;
+
+    // Convert data to lightweight-charts format
+    const candleData = data.map(candle => ({
+      time: Math.floor(new Date(candle.time).getTime() / 1000),
       open: candle.open,
       high: candle.high,
       low: candle.low,
       close: candle.close,
-      range: [candle.low, candle.high],
-      is_current: candle.is_current || index === displayData.length - 1,
-      bbUpper: bb.upper,
-      bbMiddle: bb.middle,
-      bbLower: bb.lower,
-    };
-  });
+    }));
 
-  const minPrice = Math.min(...displayData.map((d) => d.low)) * 0.9995;
-  const maxPrice = Math.max(...displayData.map((d) => d.high)) * 1.0005;
+    candlestickSeriesRef.current.setData(candleData);
+
+    // Update Bollinger Bands if available
+    if (bollingerData && bollingerData.length > 0) {
+      const bbUpperData = bollingerData.map((bb, i) => ({
+        time: Math.floor(new Date(data[i]?.time || Date.now()).getTime() / 1000),
+        value: bb.upper,
+      })).filter(d => d.value);
+
+      const bbLowerData = bollingerData.map((bb, i) => ({
+        time: Math.floor(new Date(data[i]?.time || Date.now()).getTime() / 1000),
+        value: bb.lower,
+      })).filter(d => d.value);
+
+      const bbMiddleData = bollingerData.map((bb, i) => ({
+        time: Math.floor(new Date(data[i]?.time || Date.now()).getTime() / 1000),
+        value: bb.middle,
+      })).filter(d => d.value);
+
+      if (bbUpperRef.current) bbUpperRef.current.setData(bbUpperData);
+      if (bbLowerRef.current) bbLowerRef.current.setData(bbLowerData);
+      if (bbMiddleRef.current) bbMiddleRef.current.setData(bbMiddleData);
+    }
+
+    // Fit content
+    if (chartRef.current) {
+      chartRef.current.timeScale().fitContent();
+    }
+  }, [data, bollingerData]);
+
+  // Update live price on current candle
+  useEffect(() => {
+    if (!candlestickSeriesRef.current || !data || data.length === 0 || !livePrice) return;
+
+    const lastCandle = data[data.length - 1];
+    if (lastCandle && lastCandle.is_current) {
+      const updatedCandle = {
+        time: Math.floor(new Date(lastCandle.time).getTime() / 1000),
+        open: lastCandle.open,
+        high: Math.max(lastCandle.high, livePrice),
+        low: Math.min(lastCandle.low, livePrice),
+        close: livePrice,
+      };
+      candlestickSeriesRef.current.update(updatedCandle);
+    }
+
+    // Update price line
+    if (candlestickSeriesRef.current) {
+      if (priceLineRef.current) {
+        candlestickSeriesRef.current.removePriceLine(priceLineRef.current);
+      }
+      priceLineRef.current = candlestickSeriesRef.current.createPriceLine({
+        price: livePrice,
+        color: '#f59e0b',
+        lineWidth: 1,
+        lineStyle: 2,
+        axisLabelVisible: true,
+        title: 'Live',
+      });
+    }
+  }, [livePrice, data]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      if (chartRef.current) {
+        chartRef.current.remove();
+        chartRef.current = null;
+        candlestickSeriesRef.current = null;
+        bbUpperRef.current = null;
+        bbLowerRef.current = null;
+        bbMiddleRef.current = null;
+      }
+    };
+  }, []);
 
   return (
-    <ResponsiveContainer width="100%" height={400}>
-      <ComposedChart data={chartData} margin={{ top: 10, right: 50, left: 0, bottom: 0 }}>
-        <XAxis
-          dataKey="time"
-          tick={{ fill: "#9ca3af", fontSize: 10 }}
-          tickLine={{ stroke: "#374151" }}
-          interval={Math.floor(chartData.length / 8)}
-          axisLine={{ stroke: "#374151" }}
-        />
-        <YAxis
-          domain={[minPrice, maxPrice]}
-          tick={{ fill: "#9ca3af", fontSize: 10 }}
-          tickLine={{ stroke: "#374151" }}
-          tickFormatter={(v) => v.toFixed(4)}
-          orientation="right"
-          axisLine={{ stroke: "#374151" }}
-        />
-        <Tooltip
-          contentStyle={{
-            backgroundColor: "#1f2937",
-            border: "1px solid #374151",
-            borderRadius: "8px",
-          }}
-          labelStyle={{ color: "#9ca3af" }}
-          formatter={(value, name) => [
-            typeof value === "number" ? value.toFixed(5) : value,
-            name,
-          ]}
-          content={({ active, payload }) => {
-            if (active && payload && payload.length > 0) {
-              const d = payload[0].payload;
-              return (
-                <div className="bg-gray-800 border border-gray-700 rounded-lg p-3 text-sm">
-                  <div className="text-gray-400 mb-2">{d.time}</div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <span className="text-gray-500">Open:</span>
-                    <span className="text-white font-mono">{d.open?.toFixed(5)}</span>
-                    <span className="text-gray-500">High:</span>
-                    <span className="text-green-400 font-mono">{d.high?.toFixed(5)}</span>
-                    <span className="text-gray-500">Low:</span>
-                    <span className="text-red-400 font-mono">{d.low?.toFixed(5)}</span>
-                    <span className="text-gray-500">Close:</span>
-                    <span className={`font-mono ${d.close >= d.open ? 'text-green-400' : 'text-red-400'}`}>
-                      {d.close?.toFixed(5)}
-                    </span>
-                  </div>
-                </div>
-              );
-            }
-            return null;
-          }}
-        />
-        
-        {/* Current price line */}
-        {chartData.length > 0 && (
-          <ReferenceLine 
-            y={chartData[chartData.length - 1].close} 
-            stroke="#f59e0b" 
-            strokeWidth={1}
-            strokeDasharray="5 5"
-            label={{
-              value: chartData[chartData.length - 1].close?.toFixed(selectedPair?.includes("JPY") || selectedPair?.includes("XAU") ? 2 : 5),
-              position: "right",
-              fill: "#f59e0b",
-              fontSize: 11,
-              fontWeight: "bold"
-            }}
-          />
-        )}
-        
-        {/* Bollinger Bands */}
-        <Line
-          type="monotone"
-          dataKey="bbUpper"
-          stroke="#8b5cf6"
-          strokeWidth={1}
-          dot={false}
-          name="BB Upper"
-        />
-        <Line
-          type="monotone"
-          dataKey="bbMiddle"
-          stroke="#a78bfa"
-          strokeWidth={1}
-          strokeDasharray="5 5"
-          dot={false}
-          name="BB Middle"
-        />
-        <Line
-          type="monotone"
-          dataKey="bbLower"
-          stroke="#8b5cf6"
-          strokeWidth={1}
-          dot={false}
-          name="BB Lower"
-        />
-        
-        {/* Candlesticks using Bar with custom shape */}
-        <Bar 
-          dataKey="range" 
-          shape={(props) => <Candlestick {...props} minPrice={minPrice} maxPrice={maxPrice} />} 
-        />
-      </ComposedChart>
-    </ResponsiveContainer>
+    <div 
+      ref={chartContainerRef} 
+      className="w-full h-[400px]" 
+      data-testid="candlestick-chart"
+    />
   );
 };
 
