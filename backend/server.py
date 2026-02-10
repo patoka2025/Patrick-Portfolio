@@ -214,13 +214,13 @@ async def fetch_live_forex_rates() -> Dict[str, float]:
     return live_rates_cache
 
 def get_pair_volatility(pair: str) -> float:
-    """Get volatility factor for a currency pair"""
+    """Get volatility factor for a currency pair - adjusted for visible candlesticks"""
     volatility = {
-        "EUR/USD": 0.0003, "GBP/USD": 0.0005, "USD/JPY": 0.08,
-        "USD/CHF": 0.0003, "AUD/USD": 0.0004, "USD/CAD": 0.0003,
-        "NZD/USD": 0.0004, "EUR/GBP": 0.0003, "XAU/USD": 1.5
+        "EUR/USD": 0.0015, "GBP/USD": 0.0020, "USD/JPY": 0.25,
+        "USD/CHF": 0.0015, "AUD/USD": 0.0018, "USD/CAD": 0.0015,
+        "NZD/USD": 0.0018, "EUR/GBP": 0.0012, "XAU/USD": 5.0
     }
-    return volatility.get(pair, 0.0003)
+    return volatility.get(pair, 0.0015)
 
 # Models
 class Signal(BaseModel):
