@@ -50,7 +50,7 @@ FINNHUB_API_KEY = os.environ.get('FINNHUB_API_KEY', '')
 ALPHA_VANTAGE_API_KEY = os.environ.get('ALPHA_VANTAGE_API_KEY', '')
 
 async def fetch_alpha_vantage_candles(pair: str, interval: str = "60min") -> List[dict]:
-    """Fetch real historical candle data from Alpha Vantage"""
+    """Fetch real historical candle data from Alpha Vantage (Daily data available on free tier)"""
     candles = []
     
     if not ALPHA_VANTAGE_API_KEY:
@@ -58,32 +58,18 @@ async def fetch_alpha_vantage_candles(pair: str, interval: str = "60min") -> Lis
         return candles
     
     try:
-        # Convert pair format: EUR/USD -> EURUSD
-        symbol = pair.replace("/", "")
+        # Convert pair format: EUR/USD -> EUR, USD
+        from_symbol = pair.split("/")[0]
+        to_symbol = pair.split("/")[1]
         
-        # Map timeframe to Alpha Vantage interval
-        interval_map = {
-            "1M": "1min", "5M": "5min", "15M": "15min", 
-            "30M": "30min", "1H": "60min", "4H": "60min",
-            "1D": "daily"
-        }
-        av_interval = interval_map.get(interval, "60min")
+        # Special handling for Gold (XAU/USD) - Alpha Vantage doesn't support XAU forex
+        if "XAU" in pair:
+            logger.info(f"XAU pair detected, using fallback data generation")
+            return candles
         
         async with httpx.AsyncClient(timeout=30.0) as client:
-            if av_interval == "daily":
-                # Use daily endpoint for daily candles
-                url = f"https://www.alphavantage.co/query?function=FX_DAILY&from_symbol={symbol[:3]}&to_symbol={symbol[3:]}&apikey={ALPHA_VANTAGE_API_KEY}&outputsize=compact"
-                time_key = "Time Series FX (Daily)"
-            else:
-                # Use intraday endpoint for shorter timeframes
-                url = f"https://www.alphavantage.co/query?function=FX_INTRADAY&from_symbol={symbol[:3]}&to_symbol={symbol[3:]}&interval={av_interval}&apikey={ALPHA_VANTAGE_API_KEY}&outputsize=compact"
-                time_key = f"Time Series FX (Intraday)"
-            
-            # Special handling for Gold (XAU/USD)
-            if "XAU" in pair:
-                # Alpha Vantage doesn't have direct XAU forex, use commodity endpoint or fallback
-                logger.info(f"XAU pair detected, using fallback data generation")
-                return candles
+            # Use FX_DAILY endpoint (available on free tier)
+            url = f"https://www.alphavantage.co/query?function=FX_DAILY&from_symbol={from_symbol}&to_symbol={to_symbol}&apikey={ALPHA_VANTAGE_API_KEY}&outputsize=compact"
             
             response = await client.get(url)
             data = response.json()
@@ -93,16 +79,13 @@ async def fetch_alpha_vantage_candles(pair: str, interval: str = "60min") -> Lis
                 logger.error(f"Alpha Vantage error: {data['Error Message']}")
                 return candles
             
-            if "Note" in data:
-                logger.warning(f"Alpha Vantage rate limit: {data['Note']}")
+            if "Note" in data or "Information" in data:
+                msg = data.get("Note") or data.get("Information")
+                logger.warning(f"Alpha Vantage message: {msg}")
                 return candles
             
-            # Find the correct time series key
-            time_series = None
-            for key in data.keys():
-                if "Time Series" in key:
-                    time_series = data[key]
-                    break
+            # Get time series data
+            time_series = data.get("Time Series FX (Daily)", {})
             
             if not time_series:
                 logger.error(f"No time series data found in Alpha Vantage response for {pair}")
@@ -114,12 +97,12 @@ async def fetch_alpha_vantage_candles(pair: str, interval: str = "60min") -> Lis
             for timestamp, ohlc in sorted(time_series.items()):
                 try:
                     candle = {
-                        "time": timestamp,
+                        "time": f"{timestamp}T00:00:00+00:00",
                         "open": round(float(ohlc.get("1. open", 0)), decimals),
                         "high": round(float(ohlc.get("2. high", 0)), decimals),
                         "low": round(float(ohlc.get("3. low", 0)), decimals),
                         "close": round(float(ohlc.get("4. close", 0)), decimals),
-                        "volume": random.randint(1000, 10000),  # Alpha Vantage forex doesn't have volume
+                        "volume": random.randint(10000, 100000),
                         "is_current": False
                     }
                     candles.append(candle)
@@ -131,7 +114,7 @@ async def fetch_alpha_vantage_candles(pair: str, interval: str = "60min") -> Lis
             if candles:
                 candles[-1]["is_current"] = True
             
-            logger.info(f"Fetched {len(candles)} real candles for {pair} from Alpha Vantage")
+            logger.info(f"Fetched {len(candles)} real daily candles for {pair} from Alpha Vantage")
             
     except Exception as e:
         logger.error(f"Error fetching from Alpha Vantage: {e}")
