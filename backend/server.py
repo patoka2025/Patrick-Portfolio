@@ -849,23 +849,22 @@ async def get_candles(pair: str, timeframe: str = "1H", limit: int = 100, refres
     rates = await fetch_live_forex_rates()
     live_rate = rates.get(pair)
     
-    # Try to fetch real data from Alpha Vantage first
     candles = []
     data_source = "synthetic"
     
-    if ALPHA_VANTAGE_API_KEY and "XAU" not in pair:
-        # Check cache first
-        cache_key = f"{pair}_{timeframe}_alphavantage"
+    # For Daily timeframe, use Alpha Vantage real data
+    if timeframe == "1D" and ALPHA_VANTAGE_API_KEY and "XAU" not in pair:
+        cache_key = f"{pair}_1D_alphavantage"
         if cache_key in candle_cache and not refresh:
             candles = candle_cache.get(cache_key, [])
             data_source = "cached_alphavantage"
         else:
-            candles = await fetch_alpha_vantage_candles(pair, timeframe)
+            candles = await fetch_alpha_vantage_candles(pair, "1D")
             if candles:
                 candle_cache[cache_key] = candles
                 data_source = "alphavantage"
     
-    # Fall back to synthetic data if Alpha Vantage fails or for XAU
+    # For shorter timeframes or if Alpha Vantage fails, use synthetic data
     if not candles:
         candles = await generate_forex_data(pair, timeframe, limit, live_rate)
         data_source = "synthetic"
