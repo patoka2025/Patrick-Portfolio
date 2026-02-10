@@ -47,6 +47,96 @@ candle_cache_timestamps: Dict[str, Dict[str, datetime]] = {}  # Track when candl
 # API Keys
 TWELVE_DATA_API_KEY = os.environ.get('TWELVE_DATA_API_KEY', '')
 FINNHUB_API_KEY = os.environ.get('FINNHUB_API_KEY', '')
+ALPHA_VANTAGE_API_KEY = os.environ.get('ALPHA_VANTAGE_API_KEY', '')
+
+async def fetch_alpha_vantage_candles(pair: str, interval: str = "60min") -> List[dict]:
+    """Fetch real historical candle data from Alpha Vantage"""
+    candles = []
+    
+    if not ALPHA_VANTAGE_API_KEY:
+        logger.warning("Alpha Vantage API key not configured")
+        return candles
+    
+    try:
+        # Convert pair format: EUR/USD -> EURUSD
+        symbol = pair.replace("/", "")
+        
+        # Map timeframe to Alpha Vantage interval
+        interval_map = {
+            "1M": "1min", "5M": "5min", "15M": "15min", 
+            "30M": "30min", "1H": "60min", "4H": "60min",
+            "1D": "daily"
+        }
+        av_interval = interval_map.get(interval, "60min")
+        
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            if av_interval == "daily":
+                # Use daily endpoint for daily candles
+                url = f"https://www.alphavantage.co/query?function=FX_DAILY&from_symbol={symbol[:3]}&to_symbol={symbol[3:]}&apikey={ALPHA_VANTAGE_API_KEY}&outputsize=compact"
+                time_key = "Time Series FX (Daily)"
+            else:
+                # Use intraday endpoint for shorter timeframes
+                url = f"https://www.alphavantage.co/query?function=FX_INTRADAY&from_symbol={symbol[:3]}&to_symbol={symbol[3:]}&interval={av_interval}&apikey={ALPHA_VANTAGE_API_KEY}&outputsize=compact"
+                time_key = f"Time Series FX (Intraday)"
+            
+            # Special handling for Gold (XAU/USD)
+            if "XAU" in pair:
+                # Alpha Vantage doesn't have direct XAU forex, use commodity endpoint or fallback
+                logger.info(f"XAU pair detected, using fallback data generation")
+                return candles
+            
+            response = await client.get(url)
+            data = response.json()
+            
+            # Check for API errors
+            if "Error Message" in data:
+                logger.error(f"Alpha Vantage error: {data['Error Message']}")
+                return candles
+            
+            if "Note" in data:
+                logger.warning(f"Alpha Vantage rate limit: {data['Note']}")
+                return candles
+            
+            # Find the correct time series key
+            time_series = None
+            for key in data.keys():
+                if "Time Series" in key:
+                    time_series = data[key]
+                    break
+            
+            if not time_series:
+                logger.error(f"No time series data found in Alpha Vantage response for {pair}")
+                return candles
+            
+            # Parse candle data
+            decimals = 2 if "JPY" in pair else 5
+            
+            for timestamp, ohlc in sorted(time_series.items()):
+                try:
+                    candle = {
+                        "time": timestamp,
+                        "open": round(float(ohlc.get("1. open", 0)), decimals),
+                        "high": round(float(ohlc.get("2. high", 0)), decimals),
+                        "low": round(float(ohlc.get("3. low", 0)), decimals),
+                        "close": round(float(ohlc.get("4. close", 0)), decimals),
+                        "volume": random.randint(1000, 10000),  # Alpha Vantage forex doesn't have volume
+                        "is_current": False
+                    }
+                    candles.append(candle)
+                except (ValueError, KeyError) as e:
+                    logger.error(f"Error parsing candle: {e}")
+                    continue
+            
+            # Mark the last candle as current
+            if candles:
+                candles[-1]["is_current"] = True
+            
+            logger.info(f"Fetched {len(candles)} real candles for {pair} from Alpha Vantage")
+            
+    except Exception as e:
+        logger.error(f"Error fetching from Alpha Vantage: {e}")
+    
+    return candles
 
 async def fetch_from_twelve_data(client: httpx.AsyncClient) -> Dict[str, float]:
     """Fetch rates from Twelve Data API"""
