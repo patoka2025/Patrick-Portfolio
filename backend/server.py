@@ -463,12 +463,13 @@ async def generate_forex_data(pair: str, timeframe: str = "1H", num_candles: int
     for i in range(num_candles - 1):  # All except the last (current) candle
         open_price = current_price
         
-        # Generate OHLC for this candle
-        change = drift_per_candle + random.gauss(0, vol * 0.3)
+        # Generate OHLC for this candle with more visible movements
+        change = drift_per_candle + random.gauss(0, vol * 0.5)
         close_price = open_price + change
         
-        high_extra = abs(random.gauss(0, vol * 0.2))
-        low_extra = abs(random.gauss(0, vol * 0.2))
+        # Create visible wicks (high and low extending beyond open/close)
+        high_extra = abs(random.gauss(0, vol * 0.4)) + vol * 0.1
+        low_extra = abs(random.gauss(0, vol * 0.4)) + vol * 0.1
         
         high_price = max(open_price, close_price) + high_extra
         low_price = min(open_price, close_price) - low_extra
