@@ -866,15 +866,41 @@ async def get_candles(pair: str, timeframe: str = "1H", limit: int = 100, refres
     rates = await fetch_live_forex_rates()
     live_rate = rates.get(pair)
     
-    candles = await generate_forex_data(pair, timeframe, limit, live_rate)
+    # Try to fetch real data from Alpha Vantage first
+    candles = []
+    data_source = "synthetic"
     
-    # Mark which candle is current
+    if ALPHA_VANTAGE_API_KEY and "XAU" not in pair:
+        # Check cache first
+        cache_key = f"{pair}_{timeframe}_alphavantage"
+        if cache_key in candle_cache and not refresh:
+            candles = candle_cache.get(cache_key, [])
+            data_source = "cached_alphavantage"
+        else:
+            candles = await fetch_alpha_vantage_candles(pair, timeframe)
+            if candles:
+                candle_cache[cache_key] = candles
+                data_source = "alphavantage"
+    
+    # Fall back to synthetic data if Alpha Vantage fails or for XAU
+    if not candles:
+        candles = await generate_forex_data(pair, timeframe, limit, live_rate)
+        data_source = "synthetic"
+    
+    # Update the last candle with live rate
+    if candles and live_rate:
+        candles[-1]["close"] = live_rate
+        candles[-1]["high"] = max(candles[-1]["high"], live_rate)
+        candles[-1]["low"] = min(candles[-1]["low"], live_rate)
+        candles[-1]["is_current"] = True
+    
     return {
         "pair": pair, 
         "timeframe": timeframe, 
-        "candles": candles, 
+        "candles": candles[-limit:] if len(candles) > limit else candles, 
         "live_rate": live_rate,
-        "current_candle_index": len(candles) - 1
+        "current_candle_index": len(candles) - 1,
+        "data_source": data_source
     }
 
 @api_router.get("/indicators/{pair}")
@@ -886,7 +912,17 @@ async def get_indicators(pair: str, timeframe: str = "1H"):
     rates = await fetch_live_forex_rates()
     live_rate = rates.get(pair)
     
-    candles = await generate_forex_data(pair, timeframe, 100, live_rate)
+    # Try Alpha Vantage first, then fall back to synthetic
+    candles = []
+    if ALPHA_VANTAGE_API_KEY and "XAU" not in pair:
+        cache_key = f"{pair}_{timeframe}_alphavantage"
+        candles = candle_cache.get(cache_key, [])
+        if not candles:
+            candles = await fetch_alpha_vantage_candles(pair, timeframe)
+    
+    if not candles:
+        candles = await generate_forex_data(pair, timeframe, 100, live_rate)
+    
     closes = [c["close"] for c in candles]
     highs = [c["high"] for c in candles]
     lows = [c["low"] for c in candles]
